@@ -8,6 +8,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-storage-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-functions-compat.js"></script>
 <script src="firebase-client.js"></script>
     <script>requireAuth();</script>
     <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@100..900&display=swap" rel="stylesheet">
@@ -1138,15 +1140,43 @@
             barcodePhotoBusy = true;
             barcodeScanHandled = true; // pause live-scan routing while the photo lookup runs
             const file = await downscaleBarcodePhoto(inputFile);
+
+            // Attach first: the picture becomes the listing photo even if the
+            // upload or the server lookup below fails — never lose the photo.
+            attachBarcodePhoto(file);
+
+            const failSoft = (msg) => {
+                closeBarcodeScanner();
+                const statusDiv = document.getElementById('product-lookup-status');
+                if (statusDiv) {
+                    statusDiv.className = 'mt-3 text-xs text-amber-700 font-medium';
+                    statusDiv.textContent = msg;
+                    statusDiv.classList.remove('hidden');
+                }
+                const nameInput = document.getElementById('item-name');
+                if (nameInput) nameInput.focus();
+            };
+
             try {
                 const user = firebase.auth().currentUser;
-                if (!user) throw new Error('You must be signed in to scan a barcode photo.');
+                if (!user) {
+                    failSoft('Photo attached, but you must be signed in for the server to read its barcode. Enter the barcode or product name manually.');
+                    return;
+                }
 
                 setBarcodeStatus('Uploading photo…');
                 const path = `barcode-scans/${user.uid}/${Date.now()}.jpg`;
                 const downloadUrl = await window.db.uploadFile(path, file);
                 if (!downloadUrl || String(downloadUrl).startsWith('data:')) {
-                    throw new Error('Photo upload failed. Check your connection and try again.');
+                    // uploadFile falls back to a local data URL when Storage
+                    // is unavailable — the backend cannot read that, but the
+                    // photo is already attached to the listing.
+                    failSoft('Photo attached, but uploading it for the server barcode lookup failed. Enter the barcode or product name manually.');
+                    return;
+                }
+                if (typeof firebase.functions !== 'function') {
+                    failSoft('Photo attached, but the server barcode reader is unavailable here. Enter the barcode or product name manually.');
+                    return;
                 }
 
                 setBarcodeStatus('Reading barcode on the server…');

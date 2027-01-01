@@ -370,5 +370,41 @@ await test('#35 static: brand anchors start visible with a loading placeholder, 
         'circle-manage brand must not start hidden');
 });
 
+// ---------------------------------------------------------------------------
+// Barcode photo capture: SDK availability + never-lose-the-photo guarantees
+// ---------------------------------------------------------------------------
+await test('photo scan: page loads the Firebase Storage and Functions compat SDKs', async () => {
+    // Without these, firebase.storage() / firebase.functions() are undefined:
+    // uploadFile silently falls back to a base64 data URL and the backend
+    // barcode lookup can never run ("Photo upload failed").
+    assert.ok(
+        addItemHtml.includes('firebasejs/10.8.0/firebase-storage-compat.js'),
+        'add-item.html must load firebase-storage-compat.js'
+    );
+    assert.ok(
+        addItemHtml.includes('firebasejs/10.8.0/firebase-functions-compat.js'),
+        'add-item.html must load firebase-functions-compat.js'
+    );
+    const storageTag = addItemHtml.indexOf('firebase-storage-compat.js');
+    const functionsTag = addItemHtml.indexOf('firebase-functions-compat.js');
+    const clientTag = addItemHtml.indexOf('<script src="firebase-client.js">');
+    assert.ok(storageTag < clientTag && functionsTag < clientTag,
+        'compat SDKs must load before firebase-client.js');
+});
+
+await test('photo scan: captured photo is attached before any upload or lookup can fail', async () => {
+    const fn = sliceBetween(addItemHtml,
+        'async function uploadAndLookupBarcodePhoto(inputFile) {',
+        'async function captureBarcodePhoto()');
+    const attachIdx = fn.indexOf('attachBarcodePhoto(file);');
+    const uploadIdx = fn.indexOf('window.db.uploadFile(path, file)');
+    assert.ok(attachIdx !== -1, 'photo must be attached to the listing');
+    assert.ok(uploadIdx !== -1, 'photo must be uploaded for the backend lookup');
+    assert.ok(attachIdx < uploadIdx,
+        'attachBarcodePhoto must run before the upload attempt so a failed upload never loses the picture');
+    assert.ok(fn.includes('failSoft('),
+        'failures must degrade to manual entry with the photo attached, not a hard error');
+});
+
 console.log(`\nUI regression tests: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
