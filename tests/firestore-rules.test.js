@@ -1157,6 +1157,16 @@ await test('universal circles: superadmin-only designation; universal listings n
     await assertSucceeds(dbFor(ALICE).collection('items').doc('i4').set({
         name: 'Legacy item', owner_id: ALICE, circle_id: 'hood2', is_available: true
     }));
+
+    // Universal type lock: Gift of Giving (preferred giveaway) rejects other types
+    await assertFails(dbFor(ALICE).collection('items').doc('i5').set({
+        ...base, listing_type: 'borrow', categories: ['garden'], category: 'garden'
+    }));
+    await assertFails(dbFor(ALICE).collection('items').doc('i6').set({
+        ...base, listing_type: 'swap', categories: ['garden'], category: 'garden'
+    }));
+    await assertFails(dbFor(ALICE).collection('items').doc('i3').update({ listing_type: 'borrow' }));
+    await assertSucceeds(dbFor(ALICE).collection('items').doc('i3').update({ description: 'still giveaway' }));
 });
 
 console.log(`\nEMULATOR RULES SUITE: ${passed} passed, ${failed} failed`);

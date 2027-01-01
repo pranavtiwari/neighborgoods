@@ -486,7 +486,14 @@ service cloud.firestore {
               request.resource.data.categories is list
               && request.resource.data.categories.size() >= 1
               && request.resource.data.category is string
-              && request.resource.data.category.size() > 0));
+              && request.resource.data.category.size() > 0))
+        // A universal circle with a preferred_listing_type only accepts that
+        // type (e.g. The Gift of Giving is always giveaway).
+        && (!('circle_id' in request.resource.data) || request.resource.data.circle_id == null
+            || !isUniversalCircle(request.resource.data.circle_id)
+            || !('preferred_listing_type' in get(/databases/$(database)/documents/circles/$(request.resource.data.circle_id)).data)
+            || get(/databases/$(database)/documents/circles/$(request.resource.data.circle_id)).data.preferred_listing_type == null
+            || request.resource.data.listing_type == get(/databases/$(database)/documents/circles/$(request.resource.data.circle_id)).data.preferred_listing_type);
 
       // FIX VULN-13: The original rule only let the OWNER update an item, but
       // the borrow lifecycle mutates item.status / is_available from both
@@ -528,6 +535,14 @@ service cloud.firestore {
               && request.resource.data.categories.size() >= 1
               && request.resource.data.category is string
               && request.resource.data.category.size() > 0))
+        // Changing type/circle on a universal listing must keep the locked type.
+        && (!request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(['listing_type', 'circle_id', 'circle_ids'])
+            || !('circle_id' in request.resource.data) || request.resource.data.circle_id == null
+            || !isUniversalCircle(request.resource.data.circle_id)
+            || !('preferred_listing_type' in get(/databases/$(database)/documents/circles/$(request.resource.data.circle_id)).data)
+            || get(/databases/$(database)/documents/circles/$(request.resource.data.circle_id)).data.preferred_listing_type == null
+            || request.resource.data.listing_type == get(/databases/$(database)/documents/circles/$(request.resource.data.circle_id)).data.preferred_listing_type)
         && (
           // Owner may rewrite the listing freely.
           resource.data.owner_id == request.auth.uid

@@ -20,8 +20,9 @@ Two new properties on the `circles/{circleId}` document:
 {
   is_universal: boolean,              // default false
   preferred_listing_type: 'borrow'    // 'borrow' | 'giveaway' | 'swap' | null
-                                      // presets the listing-type radio in Add Item
-                                      // when a seeker/giver arrives from this circle
+                                      // LOCKED listing type for this circle: Add Item
+                                      // forces it (other types disabled) and rules
+                                      // reject other types on the primary circle_id
 }
 ```
 
@@ -90,8 +91,9 @@ the UI says so — distance is an enhancement, never a gate.
 - One prominent **“Give something away”** CTA on the Gift of Giving landing
   (label follows `preferred_listing_type`).
 - Goes to `add-item.html?circleId=<id>` with that universal circle
-  preselected — no membership check — and the listing-type radio preset to
-  the circle’s preferred type (user can still change it).
+  preselected — no membership check — and the listing type **locked** to
+  the circle’s `preferred_listing_type` (other types disabled, with an
+  explanatory note; submit and rules enforce the same lock).
 - Category is mandatory: seekers discover giveaways through the carousel,
   so an uncategorized listing is undiscoverable by design. The picker is
   the existing search-and-select taxonomy (17 root categories + synonyms),

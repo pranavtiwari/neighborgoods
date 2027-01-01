@@ -200,6 +200,7 @@
                     </label>
                 </div>
                 <p id="legacy-type-note" class="hidden mt-2 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"></p>
+                <p id="listing-type-lock-note" class="hidden mt-2 text-[11px] font-semibold text-purple-700 bg-purple-50 border border-purple-200 rounded-lg px-3 py-2"></p>
             </div>
 
             <!-- Copy Condition & Edition -->
@@ -1153,6 +1154,7 @@
                     labelEl.classList.remove('cursor-pointer');
                 }
             });
+            enforceUniversalListingTypeLock();
         }
 
         // Dropdown autocomplete search logic
@@ -1312,6 +1314,57 @@
                 updateTypeSelection();
             });
         });
+
+        // Universal circles with a preferred_listing_type are locked to
+        // that type (e.g. The Gift of Giving is always Give Away). The
+        // first locked universal circle among the checked circles wins.
+        function getUniversalTypeLock() {
+            const checkedIds = Array.from(document.querySelectorAll('input[name="selected-circles"]:checked')).map(cb => cb.value);
+            for (const cid of checkedIds) {
+                const c = userCircles.find(x => x.id === cid);
+                if (c && c.is_universal === true && ['borrow', 'giveaway', 'swap'].includes(c.preferred_listing_type)) {
+                    return { circle: c, listingType: c.preferred_listing_type };
+                }
+            }
+            return null;
+        }
+
+        function enforceUniversalListingTypeLock() {
+            const note = document.getElementById('listing-type-lock-note');
+            const lock = getUniversalTypeLock();
+
+            typeLabels.forEach(({ label, radio }) => {
+                label.style.opacity = '';
+                label.style.pointerEvents = '';
+                if (!radio) return;
+                radio.disabled = lock ? (radio.value !== lock.listingType) : false;
+            });
+
+            if (lock) {
+                const chosen = typeLabels.find(t => t.radio && t.radio.value === lock.listingType);
+                if (chosen) chosen.radio.checked = true;
+            }
+            updateTypeSelection();
+
+            if (lock) {
+                typeLabels.forEach(({ label, radio }) => {
+                    if (radio && radio.value !== lock.listingType) {
+                        label.style.opacity = '0.4';
+                        label.style.pointerEvents = 'none';
+                    }
+                });
+            }
+
+            if (note) {
+                if (lock) {
+                    const typeLabelsText = { borrow: 'Borrow', giveaway: 'Give Away', swap: 'Swap' };
+                    note.textContent = `Listings in ${lock.circle.name} are always ${typeLabelsText[lock.listingType] || lock.listingType}.`;
+                    note.classList.remove('hidden');
+                } else {
+                    note.classList.add('hidden');
+                }
+            }
+        }
 
         // --- Geolocation & Nominatim Map Logic ---
         async function reverseGeocode(lat, lng) {
@@ -1795,13 +1848,17 @@
                     imageUrl = await window.db.uploadFile(filePath, selectedFile);
                 }
 
-                const listingType = window.db.normalizeListingType(
+                let listingType = window.db.normalizeListingType(
                     document.querySelector('input[name="listing-type"]:checked').value
                 );
 
                 // Get checked circles
                 const checkedCircles = document.querySelectorAll('input[name="selected-circles"]:checked');
                 const selectedCircles = Array.from(checkedCircles).map(cb => cb.value);
+
+                // Universal type lock backstop (e.g. Gift of Giving = always giveaway)
+                const universalTypeLock = getUniversalTypeLock();
+                if (universalTypeLock) listingType = universalTypeLock.listingType;
 
                 if (visibility === 'circles' && selectedCircles.length === 0) {
                     showError("Choose at least one circle, or make this copy public in World of Books.");
@@ -1901,9 +1958,9 @@
 
                 if (itemId) {
                     await window.db.updateItem(itemId, payload);
-                    if (bookId) {
-                        const bObj = await window.db.getBook(bookId).catch(() => null);
-                        window.location.href = window.db.urls.book(bObj || bookId);
+                    if (canonicalBookId) {
+                        const bObj = await window.db.getBook(canonicalBookId).catch(() => null);
+                        window.location.href = window.db.urls.book(bObj || canonicalBookId);
                     } else {
                         const profileUrl = window.location.pathname.endsWith('.html') ? 'profile.html' : 'profile';
                         window.location.href = profileUrl;
@@ -1914,9 +1971,9 @@
                         owner_id: session.user.uid,
                         status: 'available'
                     });
-                    if (bookId) {
-                        const bObj = await window.db.getBook(bookId).catch(() => null);
-                        window.location.href = window.db.urls.book(bObj || bookId);
+                    if (canonicalBookId) {
+                        const bObj = await window.db.getBook(canonicalBookId).catch(() => null);
+                        window.location.href = window.db.urls.book(bObj || canonicalBookId);
                     } else if (circleId) {
                         const cObj = userCircles.find(c => c.id === circleId) || await window.db.getCircle(circleId).catch(() => null);
                         window.location.href = window.db.urls.circle(cObj || circleId);
