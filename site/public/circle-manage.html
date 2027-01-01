@@ -10,6 +10,62 @@
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
     <script src="firebase-client.js?v=20261124b"></script>
+    <script>
+        // --- Early circle branding (Issue #35) ---
+        // Fill the top-bar brand (and tab title) from cache/URL as soon as
+        // the DOM is ready instead of leaving the header hidden/blank
+        // until the circle finishes loading.
+        function slugToCircleTitle(slug) {
+            return String(slug || '').split('-').filter(Boolean)
+                .map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+        }
+        function getEarlyCircleSlug() {
+            const params = new URLSearchParams(window.location.search);
+            return params.get('name') || params.get('circle');
+        }
+        function getCachedCircleBrandName(slug, id) {
+            try {
+                if (slug) { const n = localStorage.getItem('shareInstead:circleBrandBySlug:' + slug); if (n) return n; }
+                if (id) { const n = localStorage.getItem('shareInstead:circleBrandById:' + id); if (n) return n; }
+            } catch (_) {}
+            return null;
+        }
+        function cacheCircleBrand(circle) {
+            if (!circle || !circle.name) return;
+            try {
+                if (circle.slug) localStorage.setItem('shareInstead:circleBrandBySlug:' + circle.slug, circle.name);
+                if (circle.id) localStorage.setItem('shareInstead:circleBrandById:' + circle.id, circle.name);
+            } catch (_) {}
+        }
+        function getEarlyCircleBrandName() {
+            const params = new URLSearchParams(window.location.search);
+            const slug = getEarlyCircleSlug();
+            return getCachedCircleBrandName(slug, params.get('id')) || (slug ? slugToCircleTitle(slug) : null);
+        }
+        function applyCircleBrand(name, circle) {
+            const clean = name && String(name).trim();
+            if (!clean) return;
+            document.title = 'Manage ' + clean + ' - Share, Instead.';
+            const brand = document.getElementById('header-circle-brand');
+            if (brand) {
+                brand.textContent = clean;
+                brand.title = clean;
+                brand.classList.remove('hidden');
+                brand.classList.add('inline-block');
+                if (circle && window.db && window.db.urls && window.db.urls.circle) {
+                    brand.href = window.db.urls.circle(circle);
+                }
+            }
+            if (circle) cacheCircleBrand(circle);
+        }
+        function hydrateEarlyCircleBrand() {
+            const name = getEarlyCircleBrandName();
+            if (name) applyCircleBrand(name);
+        }
+        hydrateEarlyCircleBrand();
+        document.addEventListener('DOMContentLoaded', hydrateEarlyCircleBrand);
+        // --- end early circle branding ---
+    </script>
 
     <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@100..900&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
@@ -44,7 +100,7 @@
         <div class="flex justify-between items-center w-full px-4 sm:px-6 py-3.5 max-w-6xl mx-auto">
             <div class="flex items-center gap-4 min-w-0">
                 <a href="index.html" aria-label="Share, Instead. - home" title="Home" class="text-2xl font-bold text-primary dark:text-primary-fixed-dim tracking-tighter font-headline flex items-center gap-2 shrink-0 p-2 -m-2 rounded-full hover:bg-stone-200/50 dark:hover:bg-stone-800/50 transition-colors active:scale-95 duration-200"><span class="material-symbols-outlined text-primary dark:text-primary-fixed-dim text-2xl" aria-hidden="true">menu_book</span></a>
-                <a id="header-circle-brand" href="#" title="" aria-label="Go to circle homepage" class="hidden min-w-0 max-w-[30vw] sm:max-w-[220px] truncate font-extrabold text-sm text-primary dark:text-primary-fixed-dim hover:underline cursor-pointer shrink"></a>
+                <a id="header-circle-brand" href="#" title="" aria-label="Go to circle homepage" class="inline-block min-w-0 max-w-[30vw] sm:max-w-[220px] truncate font-extrabold text-sm text-primary dark:text-primary-fixed-dim hover:underline cursor-pointer shrink">Loading circle…</a>
                 <a id="back-to-circle-link" href="circles.html" class="group flex items-center gap-2 text-primary dark:text-primary-fixed-dim font-bold transition-all active:scale-95 shrink-0">
                     <span class="material-symbols-outlined transition-transform group-hover:-translate-x-1">arrow_back</span>
                     <span class="label-md">Back to Circle</span>
@@ -691,14 +747,7 @@
             currentCircleId = circle.id;
 
             const circleUrl = window.db.urls.circle(circle);
-            const headerBrand = document.getElementById('header-circle-brand');
-            if (headerBrand) {
-                headerBrand.textContent = circle.name || '';
-                headerBrand.href = circleUrl;
-                headerBrand.title = circle.name || '';
-                headerBrand.classList.remove('hidden');
-                headerBrand.classList.add('inline-block');
-            }
+            applyCircleBrand(circle.name, circle);
             document.getElementById('back-to-circle-link').href = circleUrl;
             document.getElementById('view-circle-btn').href = circleUrl;
             document.getElementById('denied-back-link').href = circleUrl;
@@ -890,12 +939,7 @@
                 currentCircle = { ...currentCircle, ...patch };
                 selectedBannerFile = null;
                 document.getElementById('manage-circle-title').textContent = currentCircle.name;
-                const headerBrand = document.getElementById('header-circle-brand');
-                if (headerBrand) {
-                    headerBrand.textContent = currentCircle.name || '';
-                    headerBrand.href = window.db.urls.circle(currentCircle);
-                    headerBrand.title = currentCircle.name || '';
-                }
+                applyCircleBrand(currentCircle.name, currentCircle);
                 populateSettingsForm(currentCircle);
                 showToast('Circle properties saved!');
             } catch (err) {

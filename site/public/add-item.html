@@ -569,11 +569,42 @@
             }
         }
 
+        // --- Lookup loading-state helpers (Issue #36) ---
+        // Every lookup gets an in-flight guard, a disabled button while it
+        // runs, and a hard overall timeout. The sequence token lets a
+        // watchdog invalidate a timed-out attempt so its late result can
+        // never resurrect the spinner or overwrite a newer lookup.
+        const LOOKUP_UI_TIMEOUT_MS = 15000;
+        let bookLookupInFlight = false;
+        let productLookupInFlight = false;
+        let bookLookupSeq = 0;
+        let productLookupSeq = 0;
+
+        function setLookupButtonLoading(btn, btnText, spinner, loading) {
+            if (btn) {
+                btn.disabled = loading;
+                btn.setAttribute('aria-busy', loading ? 'true' : 'false');
+                btn.classList.toggle('opacity-60', loading);
+            }
+            if (btnText) btnText.classList.toggle('hidden', loading);
+            if (spinner) spinner.classList.toggle('hidden', !loading);
+        }
+
+        function withLookupHardTimeout(promise, ms) {
+            return Promise.race([
+                promise,
+                new Promise((_, reject) => setTimeout(() => reject(new Error('Lookup timed out')), ms))
+            ]);
+        }
+        // --- end lookup loading-state helpers ---
+
         async function performBookLookup() {
+            if (bookLookupInFlight) return;
             const input = document.getElementById('book-lookup-input');
-            const query = input.value.trim();
+            const query = input ? input.value.trim() : '';
             const statusDiv = document.getElementById('book-lookup-status');
             const candidatesDiv = document.getElementById('book-candidates-container');
+            const btn = document.getElementById('book-lookup-btn');
             const btnText = document.getElementById('book-lookup-btn-text');
             const spinner = document.getElementById('book-lookup-spinner');
 
@@ -584,25 +615,46 @@
                 return;
             }
 
-            statusDiv.classList.add('hidden');
-            candidatesDiv.classList.add('hidden');
-            candidatesDiv.innerHTML = '';
-            btnText.classList.add('hidden');
-            spinner.classList.remove('hidden');
+            bookLookupInFlight = true;
+            const seq = ++bookLookupSeq;
+            const isStale = () => seq !== bookLookupSeq;
+            if (statusDiv) statusDiv.classList.add('hidden');
+            if (candidatesDiv) {
+                candidatesDiv.classList.add('hidden');
+                candidatesDiv.innerHTML = '';
+            }
+            setLookupButtonLoading(btn, btnText, spinner, true);
 
-            const isIsbn = window.db.cleanIsbn(query).length >= 9;
-
-            // Watchdog: never leave the spinner up indefinitely if the
-            // catalog search or a metadata provider hangs.
-            const withLookupTimeout = (promise, ms, fallback) => Promise.race([
-                promise,
-                new Promise(resolve => setTimeout(() => resolve(fallback), ms))
-            ]);
+            // Watchdog: bound the whole UI state, not just individual
+            // provider calls. On expiry the attempt is invalidated (seq
+            // bump) so a late-arriving result cannot touch the UI again.
+            const watchdog = setTimeout(() => {
+                if (isStale()) return;
+                bookLookupSeq++;
+                bookLookupInFlight = false;
+                setLookupButtonLoading(btn, btnText, spinner, false);
+                try { toggleManualBookFields(true); } catch (e) { /* manual fields are best-effort */ }
+                if (statusDiv) {
+                    statusDiv.className = 'mt-3 text-xs text-amber-600 font-medium';
+                    statusDiv.textContent = 'Book lookup timed out. Enter the details manually below.';
+                    statusDiv.classList.remove('hidden');
+                }
+            }, LOOKUP_UI_TIMEOUT_MS);
 
             try {
+                const isIsbn = window.db.cleanIsbn(query).length >= 9;
+
+                // Per-call bounds so a hanging catalog search or metadata
+                // provider resolves to the manual-entry path instead of
+                // waiting on the overall watchdog.
+                const withLookupTimeout = (promise, ms, fallback) => Promise.race([
+                    promise,
+                    new Promise(resolve => setTimeout(() => resolve(fallback), ms))
+                ]);
                 // 1. Prefer an existing canonical book so two owners attach to
                 //    the same title instead of creating duplicate records.
                 const catalogMatches = await withLookupTimeout(searchCatalogBooks(query), 6000, []);
+                if (isStale()) return;
                 if (catalogMatches.length > 0) {
                     if (catalogMatches.length === 1) {
                         applySelectedBook(catalogMatches[0]);
@@ -624,6 +676,7 @@
                     12000,
                     { found: false, source: null, book: null, candidates: [] }
                 );
+                if (isStale()) return;
 
                 if (result && result.found) {
                     if (result.candidates && result.candidates.length > 1 && !isIsbn) {
@@ -649,14 +702,18 @@
                     statusDiv.classList.remove('hidden');
                 }
             } catch (err) {
+                if (isStale()) return;
                 console.warn('Book lookup error:', err);
                 toggleManualBookFields(true);
                 statusDiv.className = 'mt-3 text-xs text-stone-500';
                 statusDiv.textContent = 'Lookup unavailable. You can enter details manually below.';
                 statusDiv.classList.remove('hidden');
             } finally {
-                btnText.classList.remove('hidden');
-                spinner.classList.add('hidden');
+                clearTimeout(watchdog);
+                if (!isStale()) {
+                    setLookupButtonLoading(btn, btnText, spinner, false);
+                    bookLookupInFlight = false;
+                }
             }
         }
         window.performBookLookup = performBookLookup;
@@ -870,6 +927,8 @@
             }
             const norm = window.db.normalizeGtin(String(raw || ''));
             const statusDiv = document.getElementById('product-lookup-status');
+            const btn = document.getElementById('product-lookup-btn');
+            const btnText = document.getElementById('product-lookup-btn-text');
             const spinner = document.getElementById('product-lookup-spinner');
 
             if (!norm.valid) {
@@ -881,7 +940,11 @@
                 return;
             }
 
-            if (spinner) spinner.classList.remove('hidden');
+            if (productLookupInFlight) return;
+            productLookupInFlight = true;
+            const seq = ++productLookupSeq;
+            const isStale = () => seq !== productLookupSeq;
+            setLookupButtonLoading(btn, btnText, spinner, true);
             if (statusDiv) {
                 statusDiv.className = 'mt-3 text-xs text-stone-500 font-medium';
                 statusDiv.textContent = 'Looking up product…';
@@ -889,16 +952,35 @@
             }
 
             let product = null;
+            let timedOut = false;
             try {
-                const res = await window.db.lookupProductByBarcode({ gtin: norm.gtin14 });
+                // Hard overall bound: the underlying lookup chains a
+                // catalog read, an 8s callable, and a client fallback
+                // loop, which can otherwise spin far past one provider.
+                const res = await withLookupHardTimeout(
+                    window.db.lookupProductByBarcode({ gtin: norm.gtin14 }),
+                    LOOKUP_UI_TIMEOUT_MS
+                );
+                if (isStale()) return;
                 if (res && res.found && res.product) product = res.product;
             } catch (lookupErr) {
+                if (isStale()) return;
+                timedOut = /timed out/i.test((lookupErr && lookupErr.message) || '');
                 console.warn('Product lookup failed:', lookupErr);
             } finally {
-                if (spinner) spinner.classList.add('hidden');
+                if (!isStale()) {
+                    setLookupButtonLoading(btn, btnText, spinner, false);
+                    productLookupInFlight = false;
+                }
             }
 
+            if (isStale()) return;
             applyScannedProductData(norm, product);
+            if (timedOut && statusDiv) {
+                statusDiv.className = 'mt-3 text-xs text-amber-700 font-medium';
+                statusDiv.textContent = 'Product lookup timed out. Enter the product name and details manually below.';
+                statusDiv.classList.remove('hidden');
+            }
         }
         window.performProductLookup = performProductLookup;
 

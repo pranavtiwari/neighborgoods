@@ -16,7 +16,70 @@
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
     <script src="/firebase-client.js?v=20261124c"></script>
-    
+    <script>
+        // --- Early circle branding (Issue #35) ---
+        // Runs before the page body is parsed so the tab/PWA title leads
+        // with the circle (never the generic app name), and fills the
+        // top-bar brand from cache/URL as soon as the DOM is ready instead
+        // of leaving it blank while the circle loads.
+        function slugToCircleTitle(slug) {
+            return String(slug || '').split('-').filter(Boolean)
+                .map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+        }
+        function getEarlyCircleSlug() {
+            const params = new URLSearchParams(window.location.search);
+            const fromParams = params.get('name') || params.get('circle');
+            if (fromParams) return fromParams;
+            const path = (window.location.pathname || '').replace(/^\/+|\/+$/g, '');
+            if (!path || path.includes('/') || path.includes('.')) return null;
+            const lower = path.toLowerCase();
+            if (window.RESERVED_CIRCLE_SLUGS && window.RESERVED_CIRCLE_SLUGS.has(lower)) return null;
+            return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(lower) ? lower : null;
+        }
+        function getCachedCircleBrandName(slug, id) {
+            try {
+                if (slug) { const n = localStorage.getItem('shareInstead:circleBrandBySlug:' + slug); if (n) return n; }
+                if (id) { const n = localStorage.getItem('shareInstead:circleBrandById:' + id); if (n) return n; }
+            } catch (_) {}
+            return null;
+        }
+        function cacheCircleBrand(circle) {
+            if (!circle || !circle.name) return;
+            try {
+                if (circle.slug) localStorage.setItem('shareInstead:circleBrandBySlug:' + circle.slug, circle.name);
+                if (circle.id) localStorage.setItem('shareInstead:circleBrandById:' + circle.id, circle.name);
+            } catch (_) {}
+        }
+        function getEarlyCircleBrandName() {
+            const params = new URLSearchParams(window.location.search);
+            const slug = getEarlyCircleSlug();
+            return getCachedCircleBrandName(slug, params.get('id')) || (slug ? slugToCircleTitle(slug) : null);
+        }
+        function applyCircleBrand(name, circle) {
+            const clean = name && String(name).trim();
+            if (!clean) return;
+            document.title = clean + ' - Share, Instead.';
+            const appleTitle = document.getElementById('apple-app-title');
+            if (appleTitle) appleTitle.setAttribute('content', clean.length > 14 ? clean.slice(0, 14).trim() : clean);
+            const brand = document.getElementById('header-circle-brand');
+            if (brand) {
+                brand.textContent = clean;
+                brand.title = clean;
+                if (circle && window.db && window.db.urls && window.db.urls.circle) {
+                    brand.href = window.db.urls.circle(circle);
+                }
+            }
+            if (circle) cacheCircleBrand(circle);
+        }
+        function hydrateEarlyCircleBrand() {
+            const name = getEarlyCircleBrandName();
+            if (name) applyCircleBrand(name);
+        }
+        hydrateEarlyCircleBrand();
+        document.addEventListener('DOMContentLoaded', hydrateEarlyCircleBrand);
+        // --- end early circle branding ---
+    </script>
+
     <!-- Fuzzy Search -->
     <script src="https://cdn.jsdelivr.net/npm/fuse.js/dist/fuse.js"></script>
     
@@ -69,7 +132,7 @@
         <div class="flex justify-between items-center w-full px-4 sm:px-6 py-3.5 max-w-6xl mx-auto">
             <div class="flex items-center gap-3 min-w-0">
                 <a href="index.html" aria-label="Share, Instead. - home" title="Home" class="text-2xl font-bold text-primary dark:text-primary-fixed-dim tracking-tighter font-headline flex items-center gap-2 shrink-0 p-2 -m-2 rounded-full hover:bg-stone-200/50 dark:hover:bg-stone-800/50 transition-colors active:scale-95 duration-200"><span class="material-symbols-outlined text-primary dark:text-primary-fixed-dim text-2xl" aria-hidden="true">menu_book</span></a>
-                <a id="header-circle-brand" href="circle-detail.html" title="" aria-label="Go to circle homepage" class="inline-block min-w-0 max-w-[38vw] sm:max-w-[240px] truncate font-extrabold text-sm text-primary dark:text-primary-fixed-dim hover:underline cursor-pointer shrink-0"></a>
+                <a id="header-circle-brand" href="circle-detail.html" title="" aria-label="Go to circle homepage" class="inline-block min-w-0 max-w-[38vw] sm:max-w-[240px] truncate font-extrabold text-sm text-primary dark:text-primary-fixed-dim hover:underline cursor-pointer shrink-0">Loading circle…</a>
             </div>
             <div class="flex items-center gap-2.5">
                 <!-- Single Overflow Menu for Secondary & Admin Actions -->
@@ -1532,6 +1595,7 @@
             });
             const nf = document.getElementById('circle-not-found-panel');
             if (nf) nf.classList.remove('hidden');
+            applyCircleBrand(getEarlyCircleBrandName() || 'Circle');
             document.title = 'Circle Not Found - Share, Instead.';
         }
 
@@ -1574,15 +1638,9 @@
                     window.db.replaceUrlWithSlug('circle-detail', currentCircle.slug, wantsAutoJoin ? { autoJoin: '1' } : {});
                 }
 
-                document.title = `${currentCircle.name} - Share, Instead.`;
+                applyCircleBrand(currentCircle.name, currentCircle);
                 document.getElementById('circle-name').textContent = currentCircle.name;
                 document.getElementById('circle-description').textContent = currentCircle.description || 'A neighborhood community circle.';
-                const headerBrand = document.getElementById('header-circle-brand');
-                if (headerBrand) {
-                    headerBrand.textContent = currentCircle.name;
-                    headerBrand.href = window.db.urls.circle(currentCircle);
-                    headerBrand.title = currentCircle.name;
-                }
 
                 // Configure Per-Circle PWA manifest & Add to Home Screen
                 applyPerCirclePwaManifest(currentCircle);
@@ -2403,13 +2461,8 @@
                 currentCircle = { ...currentCircle, ...updatedData };
                 document.getElementById('circle-name').textContent = updatedData.name;
                 document.getElementById('circle-description').textContent = updatedData.description || 'A neighborhood community circle.';
-                document.title = `${updatedData.name} - Share, Instead.`;
-                const headerBrand = document.getElementById('header-circle-brand');
-                if (headerBrand) {
-                    headerBrand.textContent = updatedData.name;
-                    headerBrand.href = window.db.urls.circle(currentCircle);
-                    headerBrand.title = updatedData.name;
-                }
+                applyCircleBrand(updatedData.name, currentCircle);
+                applyPerCirclePwaManifest(currentCircle);
                 applyCircleFeaturesUI();
                 if (updatedData.features.neighbor_help && currentUserIsMember) {
                     loadCircleNeighborHelp(currentCircleId);
