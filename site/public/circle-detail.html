@@ -68,8 +68,8 @@
     <header class="bg-[#fbf9f6]/90 dark:bg-stone-900/90 backdrop-blur-xl docked full-width top-0 sticky z-50 shadow-[0_6px_24px_rgba(51,51,51,0.06)] border-b border-outline-variant/15">
         <div class="flex justify-between items-center w-full px-4 sm:px-6 py-3.5 max-w-6xl mx-auto">
             <div class="flex items-center gap-3 min-w-0">
-                <a href="index.html" aria-label="Share, Instead. - home" class="text-2xl font-bold text-primary dark:text-primary-fixed-dim tracking-tighter font-headline flex items-center gap-2 shrink-0"><span class="material-symbols-outlined text-primary dark:text-primary-fixed-dim text-2xl" aria-hidden="true">menu_book</span><span>Share, Instead.</span></a>
-                <span id="header-circle-brand" class="hidden sm:inline font-extrabold text-sm text-primary truncate max-w-[240px]">Share, Instead.</span>
+                <a href="index.html" aria-label="Share, Instead. - home" title="Home" class="text-2xl font-bold text-primary dark:text-primary-fixed-dim tracking-tighter font-headline flex items-center gap-2 shrink-0 p-2 -m-2 rounded-full hover:bg-stone-200/50 dark:hover:bg-stone-800/50 transition-colors active:scale-95 duration-200"><span class="material-symbols-outlined text-primary dark:text-primary-fixed-dim text-2xl" aria-hidden="true">menu_book</span></a>
+                <a id="header-circle-brand" href="circle-detail.html" title="" aria-label="Go to circle homepage" class="inline-block min-w-0 max-w-[38vw] sm:max-w-[240px] truncate font-extrabold text-sm text-primary dark:text-primary-fixed-dim hover:underline cursor-pointer shrink-0"></a>
             </div>
             <div class="flex items-center gap-2.5">
                 <!-- Single Overflow Menu for Secondary & Admin Actions -->
@@ -1221,9 +1221,23 @@
                 actionHub.classList.toggle('md:grid-cols-2', visibleCards === 2);
             }
 
-            if (tabListings) tabListings.classList.toggle('hidden', !features.listings || !canSeeCircleContent);
-            if (tabHelp) tabHelp.classList.toggle('hidden', !features.neighbor_help || !canSeeCircleContent);
-            if (tabBulletin) tabBulletin.classList.toggle('hidden', !features.bulletin || !canSeeCircleContent);
+            // Tab buttons carry `inline-flex`, which Tailwind v4 emits after
+            // `hidden` — toggling `hidden` alone never hides them. Toggle both.
+            if (tabListings) {
+                const showTab = features.listings && canSeeCircleContent;
+                tabListings.classList.toggle('hidden', !showTab);
+                tabListings.classList.toggle('inline-flex', showTab);
+            }
+            if (tabHelp) {
+                const showTab = features.neighbor_help && canSeeCircleContent;
+                tabHelp.classList.toggle('hidden', !showTab);
+                tabHelp.classList.toggle('inline-flex', showTab);
+            }
+            if (tabBulletin) {
+                const showTab = features.bulletin && canSeeCircleContent;
+                tabBulletin.classList.toggle('hidden', !showTab);
+                tabBulletin.classList.toggle('inline-flex', showTab);
+            }
 
             if (menuShareItem) menuShareItem.classList.toggle('hidden', !features.listings);
             if (menuPostUpdate) menuPostUpdate.classList.toggle('hidden', !features.bulletin);
@@ -1297,6 +1311,11 @@
 
         let activeCircleTab = 'inventory';
         function setActiveCircleTab(tabName) {
+            // Never activate the Neighbourhood Help tab when the feature is off.
+            if (tabName === 'help' && currentCircle && !getCircleFeatures(currentCircle).neighbor_help) {
+                const f = getCircleFeatures(currentCircle);
+                tabName = f.listings ? 'inventory' : (f.bulletin ? 'updates' : 'inventory');
+            }
             activeCircleTab = tabName;
             document.querySelectorAll('.circle-tab-btn').forEach(btn => {
                 const isSelected = btn.dataset.circleTab === tabName;
@@ -1559,7 +1578,11 @@
                 document.getElementById('circle-name').textContent = currentCircle.name;
                 document.getElementById('circle-description').textContent = currentCircle.description || 'A neighborhood community circle.';
                 const headerBrand = document.getElementById('header-circle-brand');
-                if (headerBrand) headerBrand.textContent = currentCircle.name;
+                if (headerBrand) {
+                    headerBrand.textContent = currentCircle.name;
+                    headerBrand.href = window.db.urls.circle(currentCircle);
+                    headerBrand.title = currentCircle.name;
+                }
 
                 // Configure Per-Circle PWA manifest & Add to Home Screen
                 applyPerCirclePwaManifest(currentCircle);
@@ -2381,6 +2404,12 @@
                 document.getElementById('circle-name').textContent = updatedData.name;
                 document.getElementById('circle-description').textContent = updatedData.description || 'A neighborhood community circle.';
                 document.title = `${updatedData.name} - Share, Instead.`;
+                const headerBrand = document.getElementById('header-circle-brand');
+                if (headerBrand) {
+                    headerBrand.textContent = updatedData.name;
+                    headerBrand.href = window.db.urls.circle(currentCircle);
+                    headerBrand.title = updatedData.name;
+                }
                 applyCircleFeaturesUI();
                 if (updatedData.features.neighbor_help && currentUserIsMember) {
                     loadCircleNeighborHelp(currentCircleId);

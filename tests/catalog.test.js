@@ -1,5 +1,11 @@
 import assert from 'assert';
 import {
+    cleanGtin,
+    isValidGtin,
+    expandUpcE,
+    normalizeGtin,
+    classifyBarcode,
+    buildCanonicalProductPayload,
     cleanIsbn,
     isValidIsbn10,
     isValidIsbn13,
@@ -119,3 +125,63 @@ assert.strictEqual(availableStatus.badge, '2 available');
 assert.strictEqual(availableStatus.actionLabel, 'View Copies');
 
 console.log('[PASS] Canonical catalog tests passed successfully!');
+
+// 9. Product GTIN cleaning / validation / normalization
+assert.strictEqual(cleanGtin('03600-0291452'), '036000291452');
+assert.strictEqual(cleanGtin(' 4006381333931 '), '4006381333931');
+assert.strictEqual(cleanGtin(null), '');
+assert.strictEqual(isValidGtin('036000291452'), true, 'UPC-A example has valid check digit');
+assert.strictEqual(isValidGtin('036000291453'), false, 'Bad GTIN check digit must fail');
+assert.strictEqual(isValidGtin('4006381333931'), true, 'EAN-13 example has valid check digit');
+assert.strictEqual(isValidGtin('96385074'), true, 'GTIN-8 example has valid check digit');
+assert.strictEqual(isValidGtin('12345'), false);
+
+assert.deepStrictEqual(normalizeGtin('036000291452'), {
+    valid: true,
+    format: 'upc_a',
+    gtin: '036000291452',
+    gtin14: '00036000291452',
+    gtins: ['036000291452', '00036000291452']
+});
+assert.strictEqual(normalizeGtin('4006381333931').gtin14, '04006381333931');
+assert.strictEqual(normalizeGtin('04006381333931').format, 'gtin_14');
+assert.strictEqual(normalizeGtin('04006381333931').gtin14, '04006381333931');
+assert.strictEqual(normalizeGtin('96385074').gtin14, '00000096385074');
+assert.strictEqual(normalizeGtin('036000291453').valid, false);
+assert.strictEqual(normalizeGtin('').valid, false);
+
+// UPC-E expansion (number system 0, last data digit 5)
+assert.strictEqual(expandUpcE('01234565'), '012345600005');
+assert.strictEqual(normalizeGtin('01234565', 'upc_e').gtin, '012345600005');
+assert.strictEqual(normalizeGtin('01234565', 'upc_e').gtin14, '00012345600005');
+
+// 10. Barcode classification: ISBNs are books, other GTINs are products
+assert.strictEqual(classifyBarcode('9780306406157').kind, 'isbn');
+assert.strictEqual(classifyBarcode('9780306406157').isbn13, '9780306406157');
+assert.strictEqual(classifyBarcode('0306406152').kind, 'isbn');
+assert.strictEqual(classifyBarcode('036000291452').kind, 'product');
+assert.strictEqual(classifyBarcode('4006381333931').kind, 'product');
+assert.strictEqual(classifyBarcode('4006381333931').gtin14, '04006381333931');
+assert.strictEqual(classifyBarcode('not-a-barcode').kind, 'unknown');
+assert.strictEqual(classifyBarcode('036000291453').kind, 'unknown');
+
+// 11. Canonical product payload
+const productPayload = buildCanonicalProductPayload({
+    name: 'Canned Tomatoes',
+    barcode: '036000291452',
+    brand: 'Acme',
+    image_url: 'https://example.com/tomatoes.jpg'
+}, 'user_alice');
+
+assert.strictEqual(productPayload.name, 'Canned Tomatoes');
+assert.strictEqual(productPayload.name_normalized, 'canned tomatoes');
+assert.strictEqual(productPayload.brand, 'Acme');
+assert.strictEqual(productPayload.gtin, '036000291452');
+assert.strictEqual(productPayload.gtin_14, '00036000291452');
+assert.deepStrictEqual(productPayload.gtins, ['036000291452', '00036000291452']);
+assert.strictEqual(productPayload.listings_count, 0);
+assert.strictEqual(productPayload.created_by, 'user_alice');
+
+assert.throws(() => {
+    buildCanonicalProductPayload({ name: '   ' });
+}, /Product name is required/);

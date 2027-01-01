@@ -1388,6 +1388,10 @@ if (!window.ENV || !window.ENV.FIREBASE_API_KEY) {
                 if (doc.isbn13) {
                     doc.isbn13 = String(doc.isbn13).replace(/[^0-9Xx]/g, '').toUpperCase();
                 }
+                // Product barcode fields (GTIN) — digits only, when present.
+                for (const f of ['barcode', 'gtin', 'gtin14']) {
+                    if (doc[f]) doc[f] = String(doc[f]).replace(/\D/g, '');
+                }
                 if (!doc.root_category && doc.category) {
                     doc.root_category = doc.category;
                 }
@@ -1477,6 +1481,9 @@ if (!window.ENV || !window.ENV.FIREBASE_API_KEY) {
                 }
                 if ('trusted_user_ids' in patch && Array.isArray(patch.trusted_user_ids)) {
                     patch.trusted_user_ids = patch.trusted_user_ids.map(String).filter(Boolean);
+                }
+                for (const f of ['barcode', 'gtin', 'gtin14']) {
+                    if (patch[f]) patch[f] = String(patch[f]).replace(/\D/g, '');
                 }
                 await firebase.firestore().collection('items').doc(itemId).set({
                     ...patch,
@@ -4591,6 +4598,98 @@ if (!window.ENV || !window.ENV.FIREBASE_API_KEY) {
             };
         },
 
+        // ── Product Barcodes (GTIN) ─────────────────────────────────────────
+        // Mirrors of functions/catalog.js (keep in sync).
+        cleanGtin: function(raw) {
+            if (!raw || typeof raw !== 'string') return '';
+            return raw.replace(/\D/g, '');
+        },
+
+        gtinCheckDigit: function(digitsWithoutCheck) {
+            if (!digitsWithoutCheck || !/^\d+$/.test(digitsWithoutCheck)) return null;
+            let sum = 0;
+            for (let i = 0; i < digitsWithoutCheck.length; i++) {
+                const digit = parseInt(digitsWithoutCheck[digitsWithoutCheck.length - 1 - i], 10);
+                sum += (i % 2 === 0 ? digit * 3 : digit);
+            }
+            return (10 - (sum % 10)) % 10;
+        },
+
+        isValidGtin: function(str) {
+            if (!str || typeof str !== 'string' || !/^\d+$/.test(str)) return false;
+            if (![8, 12, 13, 14].includes(str.length)) return false;
+            return this.gtinCheckDigit(str.slice(0, -1)) === parseInt(str[str.length - 1], 10);
+        },
+
+        expandUpcE: function(upcE) {
+            if (!upcE || typeof upcE !== 'string' || !/^\d{8}$/.test(upcE)) return null;
+            const ns = upcE[0];
+            if (ns !== '0' && ns !== '1') return null;
+            const d = upcE.slice(1, 7);
+            const check = upcE[7];
+            let upcA;
+            const last = d[5];
+            if (last === '0' || last === '1' || last === '2') {
+                upcA = `${ns}${d.slice(0, 5)}0000${d[5]}`;
+            } else if (last === '3') {
+                upcA = `${ns}${d.slice(0, 3)}00000${d.slice(3, 5)}${d[5]}`;
+            } else if (last === '4') {
+                upcA = `${ns}${d.slice(0, 4)}00000${d.slice(4, 5)}${d[5]}`;
+            } else {
+                upcA = `${ns}${d}0000`;
+            }
+            return upcA + check;
+        },
+
+        normalizeGtin: function(raw, formatHint) {
+            const empty = { valid: false, format: null, gtin: null, gtin14: null, gtins: [] };
+            let digits = this.cleanGtin(raw);
+            if (!digits) return empty;
+            const hint = String(formatHint || '').toLowerCase().replace(/-/g, '_');
+
+            if (hint === 'upc_e') {
+                const expanded = this.expandUpcE(digits);
+                if (!expanded || !this.isValidGtin(expanded)) return empty;
+                digits = expanded;
+            }
+
+            if (!this.isValidGtin(digits)) return empty;
+
+            let format;
+            let gtin14;
+            if (digits.length === 8) { format = 'gtin_8'; gtin14 = '000000' + digits; }
+            else if (digits.length === 12) { format = 'upc_a'; gtin14 = '00' + digits; }
+            else if (digits.length === 13) { format = 'ean_13'; gtin14 = '0' + digits; }
+            else { format = 'gtin_14'; gtin14 = digits; }
+
+            const gtins = [];
+            for (const c of [digits, gtin14]) {
+                if (!gtins.includes(c)) gtins.push(c);
+            }
+            if (gtin14.startsWith('00') && gtin14.length === 14) {
+                const upc12 = gtin14.slice(2);
+                if (/^\d{12}$/.test(upc12) && !gtins.includes(upc12)) gtins.push(upc12);
+            }
+            if (digits.length === 13 && digits.startsWith('0')) {
+                const upc12 = digits.slice(1);
+                if (!gtins.includes(upc12)) gtins.push(upc12);
+            }
+
+            return { valid: true, format, gtin: digits, gtin14, gtins };
+        },
+
+        classifyBarcode: function(raw, formatHint) {
+            const isbnNorm = this.normalizeIsbn(raw);
+            if (isbnNorm.valid && (isbnNorm.isbn10 || (isbnNorm.isbn13 && (isbnNorm.isbn13.startsWith('978') || isbnNorm.isbn13.startsWith('979'))))) {
+                return { kind: 'isbn', isbn: isbnNorm.isbn13 || isbnNorm.isbn10, isbn10: isbnNorm.isbn10, isbn13: isbnNorm.isbn13, isbns: isbnNorm.isbns };
+            }
+            const gtinNorm = this.normalizeGtin(raw, formatHint);
+            if (gtinNorm.valid) {
+                return { kind: 'product', ...gtinNorm };
+            }
+            return { kind: 'unknown', valid: false };
+        },
+
         normalizeTitle: function(raw) {
             if (!raw || typeof raw !== 'string') return '';
             let text = raw.trim().toLowerCase();
@@ -4859,6 +4958,203 @@ if (!window.ENV || !window.ENV.FIREBASE_API_KEY) {
                 book: newBook,
                 copiesStatus: this.getBookCopiesStatus(newBook)
             };
+        },
+
+        // ── Canonical Products Catalog (GTIN-keyed, mirrors Books) ──────────
+        getProduct: async function(productId) {
+            if (!productId) return null;
+            try {
+                const doc = await firebase.firestore().collection('products').doc(productId).get();
+                if (!doc.exists) return null;
+                return { id: doc.id, ...doc.data() };
+            } catch (err) {
+                console.error('Error fetching canonical product:', err);
+                return null;
+            }
+        },
+
+        findProductByGtin: async function({ gtin } = {}) {
+            try {
+                const norm = this.normalizeGtin(gtin || '');
+                if (!norm.valid) return null;
+
+                const directDoc = await firebase.firestore().collection('products').doc('gtin_' + norm.gtin14).get();
+                if (directDoc.exists) {
+                    return { id: directDoc.id, ...directDoc.data() };
+                }
+
+                for (const code of norm.gtins) {
+                    const snap = await firebase.firestore().collection('products')
+                        .where('gtins', 'array-contains', code)
+                        .limit(1)
+                        .get();
+                    if (!snap.empty) {
+                        return { id: snap.docs[0].id, ...snap.docs[0].data() };
+                    }
+                }
+                return null;
+            } catch (err) {
+                console.error('Error finding product:', err);
+                return null;
+            }
+        },
+
+        createProduct: async function(productData) {
+            const user = firebase.auth().currentUser;
+            if (!user) throw new Error('User must be logged in to add a product.');
+
+            if (!productData.name || typeof productData.name !== 'string' || !productData.name.trim()) {
+                throw new Error('Product name is required.');
+            }
+
+            const name = productData.name.trim();
+            const norm = this.normalizeGtin(productData.gtin14 || productData.gtin || productData.barcode || '');
+            const gtins = [...norm.gtins];
+            if (Array.isArray(productData.gtins)) {
+                for (const raw of productData.gtins) {
+                    const c = this.cleanGtin(String(raw || ''));
+                    if (c && !gtins.includes(c)) gtins.push(c);
+                }
+            }
+
+            const docId = norm.valid && norm.gtin14
+                ? 'gtin_' + norm.gtin14
+                : firebase.firestore().collection('products').doc().id;
+
+            const payload = {
+                name,
+                name_normalized: this.normalizeTitle(name),
+                brand: productData.brand ? String(productData.brand).trim().slice(0, 200) : null,
+                gtin: norm.gtin || (productData.barcode ? this.cleanGtin(String(productData.barcode)) : null),
+                gtin_14: norm.gtin14 || null,
+                gtins,
+                image_url: productData.image_url ? String(productData.image_url).trim() : null,
+                description: productData.description ? String(productData.description).trim() : null,
+                quantity: productData.quantity ? String(productData.quantity).trim() : null,
+                categories: Array.isArray(productData.categories) ? productData.categories.map(c => String(c).trim()).filter(Boolean).slice(0, 10) : [],
+                source_identifiers: productData.source_identifiers && typeof productData.source_identifiers === 'object'
+                    ? productData.source_identifiers
+                    : {},
+                listings_count: 0,
+                created_by: user.uid,
+                created_at: firebase.firestore.FieldValue.serverTimestamp(),
+                updated_at: firebase.firestore.FieldValue.serverTimestamp()
+            };
+
+            await firebase.firestore().collection('products').doc(docId).set(payload);
+            return { id: docId, ...payload };
+        },
+
+        findOrCreateProduct: async function(productData) {
+            const existing = await this.findProductByGtin({
+                gtin: productData.gtin14 || productData.gtin || productData.barcode
+            });
+            if (existing) {
+                return { created: false, product: existing };
+            }
+            const product = await this.createProduct(productData);
+            return { created: true, product };
+        },
+
+        lookupProductByBarcode: async function({ gtin, barcode } = {}) {
+            const norm = this.normalizeGtin(gtin || barcode || '');
+            if (!norm.valid) {
+                return {
+                    found: false,
+                    source: null,
+                    product: null,
+                    gtin14: null,
+                    error: 'Please provide a valid product barcode (UPC/EAN).'
+                };
+            }
+
+            // 1. Canonical catalog first (written when a listing is published)
+            try {
+                const catalogProduct = await this.findProductByGtin({ gtin: norm.gtin14 });
+                if (catalogProduct) {
+                    return {
+                        found: true,
+                        source: 'catalog',
+                        gtin14: norm.gtin14,
+                        product: {
+                            id: catalogProduct.id,
+                            name: catalogProduct.name || null,
+                            brand: catalogProduct.brand || null,
+                            gtin: catalogProduct.gtin || norm.gtin,
+                            gtin14: catalogProduct.gtin_14 || norm.gtin14,
+                            image_url: catalogProduct.image_url || null,
+                            description: catalogProduct.description || null,
+                            quantity: catalogProduct.quantity || null,
+                            categories: Array.isArray(catalogProduct.categories) ? catalogProduct.categories : [],
+                            source: 'catalog'
+                        }
+                    };
+                }
+            } catch (e) { /* fall through to external lookup */ }
+
+            // 2. Server callable (Open Food Facts / Open Products Facts, cached)
+            try {
+                if (typeof firebase.functions === 'function') {
+                    const fn = firebase.functions().httpsCallable('lookupProductByBarcode');
+                    const res = await Promise.race([
+                        fn({ gtin: norm.gtin }),
+                        new Promise((_, reject) => setTimeout(
+                            () => reject(new Error('lookupProductByBarcode callable timed out')), 8000))
+                    ]);
+                    if (res && res.data && res.data.found && res.data.product) {
+                        return res.data;
+                    }
+                    if (res && res.data && res.data.found === false && res.data.gtin14) {
+                        // Server answered definitively: no match upstream.
+                        return res.data;
+                    }
+                }
+            } catch (err) {
+                console.warn('Server callable product lookup failed, using client fallback:', err.message);
+            }
+
+            // 3. Client fallback: Open Food Facts, then Open Products Facts.
+            const fields = 'code,product_name,generic_name,brands,categories_tags,image_url,quantity';
+            const bases = [
+                { base: 'https://world.openfoodfacts.org', source: 'open_food_facts' },
+                { base: 'https://world.openproductsfacts.org', source: 'open_products_facts' }
+            ];
+            const codes = [...new Set([norm.gtin, norm.gtin14].filter(Boolean))];
+            for (const { base, source } of bases) {
+                for (const code of codes) {
+                    try {
+                        const res = await this.fetchWithTimeout(
+                            `${base}/api/v2/product/${encodeURIComponent(code)}.json?fields=${fields}`);
+                        if (!res.ok) continue;
+                        const data = await res.json();
+                        if (!data || data.status !== 1 || !data.product) continue;
+                        const p = data.product;
+                        const prodName = (p.product_name && String(p.product_name).trim())
+                            || (p.generic_name && String(p.generic_name).trim()) || null;
+                        if (!prodName) continue;
+                        let imageUrl = p.image_url ? String(p.image_url).trim() : null;
+                        if (imageUrl && imageUrl.startsWith('http://')) imageUrl = 'https://' + imageUrl.substring(7);
+                        return {
+                            found: true,
+                            source,
+                            gtin14: norm.gtin14,
+                            product: {
+                                name: prodName,
+                                brand: (p.brands && String(p.brands).split(',').map(s => s.trim()).filter(Boolean)[0]) || null,
+                                gtin: norm.gtin,
+                                gtin14: norm.gtin14,
+                                image_url: imageUrl,
+                                description: null,
+                                quantity: p.quantity ? String(p.quantity).trim() : null,
+                                categories: Array.isArray(p.categories_tags) ? p.categories_tags.map(c => String(c).replace(/^en:/, '').trim()).filter(Boolean).slice(0, 10) : [],
+                                source
+                            }
+                        };
+                    } catch (e) { /* try next source/code */ }
+                }
+            }
+
+            return { found: false, source: null, product: null, gtin14: norm.gtin14 };
         },
 
         // ==========================================

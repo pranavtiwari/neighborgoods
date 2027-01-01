@@ -913,6 +913,121 @@ await test('books: delete is disallowed', async () => {
     await assertFails(dbFor(BOB).collection('books').doc('b1').delete());
 });
 
+// ---------------------------------------------------------------- products
+const validProduct = () => ({
+    created_by: ALICE,
+    name: 'Canned Tomatoes',
+    name_normalized: 'canned tomatoes',
+    brand: 'Acme',
+    gtin: '036000291452',
+    gtin_14: '00036000291452',
+    gtins: ['036000291452', '00036000291452'],
+    listings_count: 0,
+    created_at: serverTimestamp(),
+    updated_at: serverTimestamp()
+});
+
+await test('products: public read (authenticated & unauthenticated)', async () => {
+    await seed(async db => {
+        await db.collection('products').doc('gtin_00036000291452').set({
+            ...validProduct(),
+            created_at: new Date(),
+            updated_at: new Date()
+        });
+    });
+    const anon = testEnv.unauthenticatedContext().firestore(CLIENT_SETTINGS);
+    await assertSucceeds(anon.collection('products').doc('gtin_00036000291452').get());
+    await assertSucceeds(dbFor(ALICE).collection('products').doc('gtin_00036000291452').get());
+    await assertSucceeds(dbFor(BOB).collection('products').doc('gtin_00036000291452').get());
+});
+
+await test('products: authenticated create with valid fields succeeds', async () => {
+    await assertSucceeds(dbFor(ALICE).collection('products').doc('gtin_00036000291452').set(validProduct()));
+});
+
+await test('products: create fails if unauthenticated, created_by mismatch, or invalid fields', async () => {
+    const anon = testEnv.unauthenticatedContext().firestore(CLIENT_SETTINGS);
+    await assertFails(anon.collection('products').doc('p1').set(validProduct()));
+    await assertFails(dbFor(ALICE).collection('products').doc('p1').set({
+        ...validProduct(),
+        created_by: BOB
+    }));
+    await assertFails(dbFor(ALICE).collection('products').doc('p1').set({
+        ...validProduct(),
+        name: ''
+    }));
+    await assertFails(dbFor(ALICE).collection('products').doc('p1').set({
+        ...validProduct(),
+        gtins: '036000291452'
+    }));
+    await assertFails(dbFor(ALICE).collection('products').doc('p1').set({
+        ...validProduct(),
+        listings_count: -1
+    }));
+    await assertFails(dbFor(ALICE).collection('products').doc('p1').set({
+        ...validProduct(),
+        created_at: new Date('2020-01-01')
+    }));
+});
+
+await test('products: creator may update metadata; others and deletes may not', async () => {
+    await seed(async db => {
+        await db.collection('products').doc('p1').set({
+            ...validProduct(),
+            created_at: new Date('2026-01-01'),
+            updated_at: new Date('2026-01-01')
+        });
+    });
+    await assertSucceeds(dbFor(ALICE).collection('products').doc('p1').update({
+        description: 'Roma tomatoes, 400 g',
+        updated_at: serverTimestamp()
+    }));
+    await assertFails(dbFor(BOB).collection('products').doc('p1').update({
+        description: 'Bob was here',
+        updated_at: serverTimestamp()
+    }));
+    await assertFails(dbFor(ALICE).collection('products').doc('p1').update({
+        created_by: BOB,
+        updated_at: serverTimestamp()
+    }));
+    await assertFails(dbFor(ALICE).collection('products').doc('p1').delete());
+});
+
+await test('items: barcode/gtin/product fields validate on create', async () => {
+    const baseItem = () => ({
+        owner_id: ALICE,
+        name: 'Canned Tomatoes',
+        kind: 'item',
+        listing_type: 'borrow'
+    });
+    await assertSucceeds(dbFor(ALICE).collection('items').doc('i1').set({
+        ...baseItem(),
+        barcode: '036000291452',
+        gtin: '036000291452',
+        gtin14: '00036000291452',
+        product_id: 'gtin_00036000291452',
+        brand: 'Acme'
+    }));
+    await assertSucceeds(dbFor(ALICE).collection('items').doc('i2').set({
+        ...baseItem(),
+        barcode: null,
+        gtin14: null,
+        product_id: null
+    }));
+    await assertFails(dbFor(ALICE).collection('items').doc('i3').set({
+        ...baseItem(),
+        barcode: 36000291452
+    }));
+    await assertFails(dbFor(ALICE).collection('items').doc('i4').set({
+        ...baseItem(),
+        gtin14: '000360002914520000000'
+    }));
+    await assertFails(dbFor(ALICE).collection('items').doc('i5').set({
+        ...baseItem(),
+        product_id: 42
+    }));
+});
+
 // ----------------------------------------------------------- unauthenticated
 await test('all writes require authentication', async () => {
     const anon = testEnv.unauthenticatedContext().firestore(CLIENT_SETTINGS);

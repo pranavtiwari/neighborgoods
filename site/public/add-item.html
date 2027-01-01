@@ -33,7 +33,8 @@
     <!-- Header -->
     <header class="bg-[#fbf9f6]/80 dark:bg-stone-900/80 backdrop-blur-xl docked full-width top-0 sticky z-50 shadow-[0_12px_40px_rgba(51,51,51,0.06)]">
         <div class="flex items-center gap-2 px-4 py-4 max-w-2xl mx-auto">
-            <a href="index.html" aria-label="Share, Instead. - home" class="text-2xl font-bold text-primary dark:text-primary-fixed-dim tracking-tighter font-headline flex items-center gap-2 shrink-0"><span class="material-symbols-outlined text-primary dark:text-primary-fixed-dim text-2xl" aria-hidden="true">menu_book</span><span>Share, Instead.</span></a>
+            <a href="index.html" aria-label="Share, Instead. - home" title="Home" class="text-2xl font-bold text-primary dark:text-primary-fixed-dim tracking-tighter font-headline flex items-center gap-2 shrink-0 p-2 -m-2 rounded-full hover:bg-stone-200/50 dark:hover:bg-stone-800/50 transition-colors active:scale-95 duration-200"><span class="material-symbols-outlined text-primary dark:text-primary-fixed-dim text-2xl" aria-hidden="true">menu_book</span></a>
+            <a id="topbar-circle-name" href="#" title="" aria-label="Go to circle homepage" class="hidden min-w-0 max-w-[32vw] sm:max-w-[220px] truncate font-extrabold text-sm text-primary dark:text-primary-fixed-dim hover:underline cursor-pointer shrink"></a>
             <button onclick="window.history.back()" class="material-symbols-outlined active:scale-90 transition-transform p-2">arrow_back</button>
             <h1 class="ml-2 font-bold text-xl tracking-tight text-primary truncate min-w-0">Add New Item</h1>
         </div>
@@ -137,6 +138,50 @@
                 </div>
             </div>
             
+            <!-- Product Barcode Lookup / Quick Fill (non-book products) -->
+            <div class="bg-surface border border-outline-variant/30 rounded-2xl p-5 mb-4 shadow-sm" id="product-barcode-card">
+                <div class="flex items-center justify-between mb-2">
+                    <div class="flex items-center gap-2">
+                        <span class="material-symbols-outlined text-primary text-xl">qr_code_scanner</span>
+                        <span class="font-bold text-sm text-on-surface">Sharing a Product?</span>
+                    </div>
+                    <button type="button" id="scan-barcode-btn" onclick="openBarcodeScanner()" class="text-xs text-primary font-semibold hover:underline flex items-center gap-1 cursor-pointer">
+                        <span class="material-symbols-outlined text-sm">barcode_scanner</span> Scan Barcode
+                    </button>
+                </div>
+                <p class="text-xs text-stone-600 dark:text-stone-400 mb-3">
+                    Scan a UPC/EAN barcode to auto-fill the product name, brand, and photo. New product? Add a name and photo below — we'll save it to the catalog when you publish.
+                </p>
+                <div class="flex gap-2">
+                    <div class="relative flex-1">
+                        <input type="text" id="product-barcode-input" inputmode="numeric" autocomplete="off" placeholder="UPC / EAN barcode (e.g. 036000291452)..."
+                            class="w-full bg-surface rounded-xl border border-outline-variant/30 py-3 pl-10 pr-4 text-sm focus:ring-2 focus:ring-primary shadow-sm"
+                            onkeydown="if(event.key === 'Enter'){ event.preventDefault(); performProductLookup(); }">
+                        <span class="material-symbols-outlined absolute left-3 top-3 text-stone-400 text-lg">search</span>
+                    </div>
+                    <button type="button" id="product-lookup-btn" onclick="performProductLookup()"
+                        class="bg-primary text-on-primary px-4 py-3 rounded-xl text-sm font-bold hover:bg-primary/90 active:scale-95 transition-all flex items-center gap-1 shadow-sm">
+                        <span id="product-lookup-btn-text">Lookup</span>
+                        <span id="product-lookup-spinner" class="hidden animate-spin material-symbols-outlined text-sm">progress_activity</span>
+                    </button>
+                </div>
+
+                <div id="product-lookup-status" class="hidden mt-3 text-xs"></div>
+
+                <div id="selected-product-badge" class="hidden mt-4 bg-surface-container-low p-3 rounded-xl border border-outline-variant/30 flex items-center justify-between shadow-sm">
+                    <div class="flex items-center gap-3 overflow-hidden">
+                        <img id="selected-product-thumb" src="" alt="" class="w-12 h-12 object-contain rounded shadow-sm bg-white flex-shrink-0 hidden">
+                        <div class="min-w-0">
+                            <div id="selected-product-title" class="font-bold text-sm text-on-surface truncate"></div>
+                            <div id="selected-product-meta" class="text-xs text-stone-500 truncate"></div>
+                        </div>
+                    </div>
+                    <button type="button" onclick="clearSelectedProduct()" class="text-stone-400 hover:text-stone-600 text-xs font-semibold px-2 py-1 flex-shrink-0">
+                        Clear
+                    </button>
+                </div>
+            </div>
+
             <!-- Image Upload -->
             <div>
                 <label class="block text-sm font-bold mb-2">Copy Photo</label>
@@ -316,14 +361,14 @@
 
     <!-- Cropper Modal -->
     <div id="cropper-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-[100] hidden flex-col items-center justify-center p-4">
-        <div class="bg-surface dark:bg-stone-900 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+        <div class="bg-surface dark:bg-stone-900 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[90dvh]">
             <div class="px-6 py-4 border-b border-outline-variant/15 flex justify-between items-center shrink-0">
                 <h3 class="font-bold text-lg">Crop Item Photo</h3>
                 <button type="button" id="close-cropper" class="material-symbols-outlined hover:bg-stone-200 dark:hover:bg-stone-800 p-2 rounded-full">close</button>
             </div>
-            <div class="flex-1 p-6 overflow-hidden flex flex-col items-center justify-center bg-stone-950/20 gap-4">
-                <div class="max-w-full max-h-[50vh] overflow-hidden rounded-lg">
-                    <img id="cropper-image" src="" class="max-w-full block">
+            <div class="flex-1 min-h-0 p-6 overflow-hidden flex flex-col items-center justify-center bg-stone-950/20 gap-4">
+                <div class="w-full min-h-0 flex-1 overflow-hidden rounded-lg flex items-center justify-center">
+                    <img id="cropper-image" src="" class="max-w-full max-h-full block">
                 </div>
                 <!-- Zoom Controls -->
                 <div class="flex gap-4 justify-center items-center">
@@ -348,7 +393,7 @@
             <div class="px-6 py-4 border-b border-outline-variant/15 flex justify-between items-center shrink-0">
                 <div class="flex items-center gap-2">
                     <span class="material-symbols-outlined text-primary text-2xl">barcode_scanner</span>
-                    <h3 class="font-bold text-lg">Scan ISBN Barcode</h3>
+                    <h3 class="font-bold text-lg">Scan Barcode</h3>
                 </div>
                 <button type="button" onclick="closeBarcodeScanner()" class="material-symbols-outlined hover:bg-stone-200 dark:hover:bg-stone-800 p-2 rounded-full cursor-pointer" aria-label="Close scanner">close</button>
             </div>
@@ -360,12 +405,12 @@
                 </div>
                 <p id="barcode-scanner-status" class="text-sm text-stone-600 dark:text-stone-400">Starting camera…</p>
                 <div class="space-y-2 border-t border-outline-variant/15 pt-4">
-                    <label class="block text-xs font-bold uppercase tracking-wider text-stone-500" for="barcode-manual-input">No camera? Type the ISBN instead</label>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-stone-500" for="barcode-manual-input">No camera? Type the barcode instead</label>
                     <div class="flex gap-2">
-                        <input type="text" id="barcode-manual-input" inputmode="numeric" autocomplete="off" placeholder="9780141439518"
+                        <input type="text" id="barcode-manual-input" inputmode="numeric" autocomplete="off" placeholder="UPC / EAN or ISBN…"
                             class="flex-1 min-w-0 bg-surface-container rounded-xl border border-outline-variant/30 py-3 px-4 text-sm focus:ring-2 focus:ring-primary"
                             onkeydown="if(event.key === 'Enter'){ event.preventDefault(); submitManualIsbn(); }">
-                        <button type="button" onclick="submitManualIsbn()" class="px-4 py-3 bg-primary text-on-primary font-bold text-sm rounded-xl cursor-pointer active:scale-[0.98] transition-all shrink-0">Use ISBN</button>
+                        <button type="button" onclick="submitManualBarcode()" class="px-4 py-3 bg-primary text-on-primary font-bold text-sm rounded-xl cursor-pointer active:scale-[0.98] transition-all shrink-0">Use Barcode</button>
                     </div>
                 </div>
             </div>
@@ -470,6 +515,7 @@
         const itemNameParam = urlParams.get('name');
         const circleSlugParam = urlParams.get('circle');
         const bookSlugParam = urlParams.get('book');
+        const barcodeParam = urlParams.get('barcode') || urlParams.get('gtin');
         let currentItemImageUrl = null;
 
         const CATEGORIES = window.db.getCategoryOptions();
@@ -479,6 +525,7 @@
         let userCircles = [];
         let currentBookMetadata = null;
         let currentBookId = null;
+        let selectedProduct = null;
 
         function toggleManualBookFields(forceShow) {
             const fields = document.getElementById('manual-book-fields');
@@ -660,6 +707,7 @@
         function applySelectedBook(book, options = {}) {
             currentBookMetadata = book;
             currentBookId = book.id || null;
+            if (typeof clearSelectedProduct === 'function') clearSelectedProduct();
 
             const nameInput = document.getElementById('item-name');
             if (!options.preserveName) {
@@ -736,6 +784,133 @@
         }
         window.clearSelectedBook = clearSelectedBook;
 
+        // --- Product Barcode Lookup (non-book products, GTIN) ---
+        function renderSelectedProductBadge() {
+            const badge = document.getElementById('selected-product-badge');
+            const thumb = document.getElementById('selected-product-thumb');
+            const titleEl = document.getElementById('selected-product-title');
+            const metaEl = document.getElementById('selected-product-meta');
+            if (!badge || !selectedProduct) return;
+
+            titleEl.textContent = selectedProduct.name || `New product · ${selectedProduct.barcode || ''}`;
+            const metaParts = [];
+            if (selectedProduct.brand) metaParts.push(selectedProduct.brand);
+            if (selectedProduct.barcode) metaParts.push('Barcode: ' + selectedProduct.barcode);
+            metaParts.push(selectedProduct.product_id ? 'In catalog' : 'New product');
+            metaEl.textContent = metaParts.join(' • ');
+
+            if (selectedProduct.image_url) {
+                thumb.src = selectedProduct.image_url;
+                thumb.classList.remove('hidden');
+            } else {
+                thumb.classList.add('hidden');
+            }
+            badge.classList.remove('hidden');
+        }
+        window.renderSelectedProductBadge = renderSelectedProductBadge;
+
+        function applyScannedProductData(norm, product) {
+            // A product scan supersedes any book selection (and vice versa).
+            if (typeof clearSelectedBook === 'function') clearSelectedBook();
+
+            selectedProduct = {
+                barcode: norm.gtin,
+                gtin: norm.gtin,
+                gtin14: norm.gtin14,
+                product_id: (product && product.id) || null,
+                name: (product && product.name) || null,
+                brand: (product && product.brand) || null,
+                image_url: (product && product.image_url) || null,
+                description: (product && product.description) || null,
+                source: (product && product.source) || null
+            };
+
+            if (product && product.name) {
+                const nameInput = document.getElementById('item-name');
+                if (nameInput) nameInput.value = product.name;
+            }
+            const descInput = document.getElementById('item-description');
+            if (product && product.description && descInput && !descInput.value.trim()) {
+                descInput.value = product.description;
+            }
+            if (product && product.image_url && !selectedFile) {
+                currentItemImageUrl = product.image_url;
+                imagePreview.src = product.image_url;
+                previewContainer.classList.remove('hidden');
+                uploadPlaceholder.classList.add('hidden');
+            }
+
+            renderSelectedProductBadge();
+
+            const statusDiv = document.getElementById('product-lookup-status');
+            if (statusDiv) {
+                statusDiv.className = 'mt-3 text-xs font-medium ' + (product ? 'text-emerald-600' : 'text-amber-700');
+                statusDiv.textContent = product
+                    ? 'Product found — details auto-filled below. Check the name, category, and photo before publishing.'
+                    : `No match for barcode ${norm.gtin} — it's a new product. Add a name and photo below; it will be saved to the catalog when you publish.`;
+                statusDiv.classList.remove('hidden');
+            }
+            if (!product) {
+                const nameInput = document.getElementById('item-name');
+                if (nameInput) nameInput.focus();
+            }
+        }
+        window.applyScannedProductData = applyScannedProductData;
+
+        async function performProductLookup(input) {
+            const raw = (input && (input.gtin14 || input.gtin || input.barcode))
+                || (document.getElementById('product-barcode-input')?.value || '');
+            // An ISBN typed/scanned here belongs to the book flow.
+            const classified = window.db.classifyBarcode(String(raw || ''));
+            if (classified.kind === 'isbn') {
+                const bookInput = document.getElementById('book-lookup-input');
+                if (bookInput) bookInput.value = classified.isbn13 || classified.isbn10;
+                performBookLookup();
+                return;
+            }
+            const norm = window.db.normalizeGtin(String(raw || ''));
+            const statusDiv = document.getElementById('product-lookup-status');
+            const spinner = document.getElementById('product-lookup-spinner');
+
+            if (!norm.valid) {
+                if (statusDiv) {
+                    statusDiv.className = 'mt-3 text-xs text-red-600 font-medium';
+                    statusDiv.textContent = 'Please enter a valid UPC/EAN barcode (8, 12, 13, or 14 digits).';
+                    statusDiv.classList.remove('hidden');
+                }
+                return;
+            }
+
+            if (spinner) spinner.classList.remove('hidden');
+            if (statusDiv) {
+                statusDiv.className = 'mt-3 text-xs text-stone-500 font-medium';
+                statusDiv.textContent = 'Looking up product…';
+                statusDiv.classList.remove('hidden');
+            }
+
+            let product = null;
+            try {
+                const res = await window.db.lookupProductByBarcode({ gtin: norm.gtin14 });
+                if (res && res.found && res.product) product = res.product;
+            } catch (lookupErr) {
+                console.warn('Product lookup failed:', lookupErr);
+            } finally {
+                if (spinner) spinner.classList.add('hidden');
+            }
+
+            applyScannedProductData(norm, product);
+        }
+        window.performProductLookup = performProductLookup;
+
+        function clearSelectedProduct() {
+            selectedProduct = null;
+            document.getElementById('selected-product-badge')?.classList.add('hidden');
+            document.getElementById('product-lookup-status')?.classList.add('hidden');
+            const input = document.getElementById('product-barcode-input');
+            if (input) input.value = '';
+        }
+        window.clearSelectedProduct = clearSelectedProduct;
+
         // --- Barcode / ISBN Scanner (Issue #25) ---
         // Live camera scanning: native BarcodeDetector where available
         // (Chrome/Edge), html5-qrcode (ZXing) fallback loaded from jsDelivr,
@@ -804,26 +979,44 @@
             }
         }
 
-        function handleScannedIsbn(raw) {
-            if (barcodeScanHandled) return;
-            const clean = window.db.cleanIsbn(raw);
-            if (!clean) {
-                setBarcodeStatus('That barcode does not look like an ISBN — keep aiming at the back-cover barcode.', true);
-                return;
-            }
-            applyScannedIsbn(clean);
+        function applyScannedProduct(gtin14, gtin) {
+            barcodeScanHandled = true;
+            closeBarcodeScanner();
+            const input = document.getElementById('product-barcode-input');
+            if (input) input.value = gtin || gtin14;
+            performProductLookup({ gtin14, barcode: gtin });
         }
 
-        function submitManualIsbn() {
-            const el = document.getElementById('barcode-manual-input');
-            const clean = window.db.cleanIsbn(el ? el.value : '');
-            if (!clean) {
-                setBarcodeStatus('Please enter a valid ISBN (10 or 13 digits).', true);
-                return;
+        function handleScannedBarcode(raw, format) {
+            if (barcodeScanHandled) return;
+            const classified = window.db.classifyBarcode(raw, format);
+            if (classified.kind === 'isbn') {
+                applyScannedIsbn(classified.isbn13 || classified.isbn10);
+            } else if (classified.kind === 'product') {
+                applyScannedProduct(classified.gtin14, classified.gtin);
+            } else {
+                setBarcodeStatus('That barcode could not be read — keep aiming at a UPC/EAN product barcode or a book ISBN barcode.', true);
             }
-            applyScannedIsbn(clean);
         }
-        window.submitManualIsbn = submitManualIsbn;
+
+        function handleScannedIsbn(raw) {
+            handleScannedBarcode(raw);
+        }
+
+        function submitManualBarcode() {
+            const el = document.getElementById('barcode-manual-input');
+            const raw = el ? el.value : '';
+            const classified = window.db.classifyBarcode(raw);
+            if (classified.kind === 'isbn') {
+                applyScannedIsbn(classified.isbn13 || classified.isbn10);
+            } else if (classified.kind === 'product') {
+                applyScannedProduct(classified.gtin14, classified.gtin);
+            } else {
+                setBarcodeStatus('Please enter a valid barcode (UPC/EAN 8–14 digits, or a 10/13-digit ISBN).', true);
+            }
+        }
+        window.submitManualBarcode = submitManualBarcode;
+        window.submitManualIsbn = submitManualBarcode;
 
         function loadHtml5QrcodeLib() {
             return new Promise((resolve, reject) => {
@@ -858,10 +1051,10 @@
                     aspectRatio: 4 / 3,
                     ...(formats.length ? { formatsToSupport: formats } : {})
                 },
-                (decodedText) => handleScannedIsbn(decodedText),
+                (decodedText) => handleScannedBarcode(decodedText),
                 () => { /* per-frame decode failures are expected while aiming */ }
             );
-            setBarcodeStatus('Point your camera at the barcode on the back cover…');
+            setBarcodeStatus('Point your camera at a barcode…');
         }
 
         async function startNativeScanner(video) {
@@ -872,7 +1065,7 @@
             });
             video.srcObject = barcodeStream;
             await video.play();
-            setBarcodeStatus('Point your camera at the barcode on the back cover…');
+            setBarcodeStatus('Point your camera at a barcode…');
 
             let lastDetectAt = 0;
             const tick = async () => {
@@ -883,7 +1076,7 @@
                     try {
                         const codes = await barcodeDetector.detect(video);
                         if (codes && codes.length && codes[0].rawValue) {
-                            handleScannedIsbn(codes[0].rawValue);
+                            handleScannedBarcode(codes[0].rawValue, codes[0].format);
                             return;
                         }
                     } catch (detectErr) {
@@ -911,7 +1104,7 @@
             if (readerEl) { readerEl.classList.add('hidden'); readerEl.innerHTML = ''; }
 
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                setBarcodeStatus('Camera is not available in this browser — type the ISBN below instead.', true);
+                setBarcodeStatus('Camera is not available in this browser — type the barcode below instead.', true);
                 if (manualInput) manualInput.focus();
                 return;
             }
@@ -936,7 +1129,7 @@
                     setBarcodeStatus(
                         'Could not start the camera' +
                         (fallbackErr && fallbackErr.name ? ` (${fallbackErr.name})` : '') +
-                        '. Check camera permission, or type the ISBN below.',
+                        '. Check camera permission, or type the barcode below.',
                         true
                     );
                 }
@@ -1208,25 +1401,44 @@
         }
 
         // Image Preview and Cropping Logic
+        // `hidden` must be swapped for `flex` (not just removed): the modal
+        // relies on flexbox centering, and `flex-col` alone sets no display.
+        const openCropperModal = () => {
+            cropperModal.classList.remove('hidden');
+            cropperModal.classList.add('flex');
+        };
+        const closeCropperModalUI = () => {
+            cropperModal.classList.add('hidden');
+            cropperModal.classList.remove('flex');
+        };
+
         imageUpload.addEventListener('change', (e) => {
             const file = e.target.files[0];
-            if (file) {
-                const url = URL.createObjectURL(file);
-                cropperImage.src = url;
-                cropperModal.classList.remove('hidden');
-                
+            if (!file) return;
+            const url = URL.createObjectURL(file);
+            cropperImage.src = url;
+            openCropperModal();
+
+            // CropperJS needs the image's loaded dimensions — initializing
+            // before load leaves it sized 0 with no usable crop box.
+            const initCropper = () => {
                 if (cropper) {
                     cropper.destroy();
+                    cropper = null;
                 }
-                
                 cropper = new Cropper(cropperImage, {
                     aspectRatio: NaN, // Allow freeform/any aspect ratio cropping
-                    viewMode: 0,
+                    viewMode: 1,
                     dragMode: 'move',
                     autoCropArea: 1.0,
                     responsive: true,
                     checkOrientation: false
                 });
+            };
+            if (cropperImage.complete && cropperImage.naturalWidth > 0) {
+                initCropper();
+            } else {
+                cropperImage.onload = initCropper;
             }
         });
 
@@ -1243,7 +1455,7 @@
         });
 
         const closeCropperFunc = () => {
-            cropperModal.classList.add('hidden');
+            closeCropperModalUI();
             if (cropper) {
                 cropper.destroy();
                 cropper = null;
@@ -1255,6 +1467,19 @@
         document.getElementById('cancel-crop').addEventListener('click', closeCropperFunc);
 
         document.getElementById('apply-crop').addEventListener('click', () => {
+            if (!cropper) {
+                // Cropper failed to initialize — accept the original photo
+                // rather than trapping the user on the crop screen.
+                const file = imageUpload.files[0];
+                if (file) {
+                    selectedFile = file;
+                    imagePreview.src = URL.createObjectURL(file);
+                    uploadPlaceholder.classList.add('hidden');
+                    previewContainer.classList.remove('hidden');
+                }
+                closeCropperModalUI();
+                return;
+            }
             if (cropper) {
                 const canvas = cropper.getCroppedCanvas({
                     maxWidth: 1200,
@@ -1265,6 +1490,7 @@
                 });
                 
                 canvas.toBlob((blob) => {
+                    if (!blob) return;
                     const originalName = imageUpload.files[0]?.name || 'photo.jpg';
                     const fileExt = originalName.split('.').pop();
                     selectedFile = new File([blob], `cropped-${Date.now()}.${fileExt}`, { type: 'image/jpeg' });
@@ -1273,7 +1499,7 @@
                     uploadPlaceholder.classList.add('hidden');
                     previewContainer.classList.remove('hidden');
                     
-                    cropperModal.classList.add('hidden');
+                    closeCropperModalUI();
                     cropper.destroy();
                     cropper = null;
                 }, 'image/jpeg', 0.9);
@@ -1599,9 +1825,27 @@
             let preSelectedCircles = [];
             if (circleId) {
                 preSelectedCircles = [circleId];
+                // Circle subpage (launched via ?circle=/?circleId=): show the
+                // circle name in the top bar, linking to the circle homepage.
+                try {
+                    const ctxCircle = await window.db.getCircle(circleId);
+                    const brand = document.getElementById('topbar-circle-name');
+                    if (brand && ctxCircle && ctxCircle.name) {
+                        brand.textContent = ctxCircle.name;
+                        brand.href = window.db.urls.circle(ctxCircle);
+                        brand.title = ctxCircle.name;
+                        brand.classList.remove('hidden');
+                        brand.classList.add('inline-block');
+                    }
+                } catch (brandErr) {
+                    console.warn('Could not load circle for top bar:', brandErr);
+                }
             }
             if (!itemId && circleId) {
                 applyUniversalListingPreset(circleId);
+            }
+            if (!itemId && barcodeParam) {
+                performProductLookup({ barcode: barcodeParam });
             }
 
             if (!itemId) {
@@ -1729,6 +1973,26 @@
                     if (isbnVal) document.getElementById('book-isbn').value = isbnVal;
                     if (item.publisher) document.getElementById('book-publisher').value = item.publisher;
                     if (item.published_year) document.getElementById('book-year').value = item.published_year;
+                }
+
+                // Restore scanned-product state for edit mode.
+                if (!item.book_id && (item.product_id || item.barcode || item.gtin14 || item.gtin)) {
+                    const restoredBarcode = item.barcode || item.gtin || item.gtin14 || '';
+                    const restoredNorm = window.db.normalizeGtin(item.gtin14 || restoredBarcode);
+                    selectedProduct = {
+                        barcode: restoredBarcode,
+                        gtin: restoredBarcode,
+                        gtin14: restoredNorm.valid ? restoredNorm.gtin14 : (item.gtin14 || restoredBarcode),
+                        product_id: item.product_id || null,
+                        name: item.name || null,
+                        brand: item.brand || null,
+                        image_url: item.image_url || null,
+                        description: null,
+                        source: null
+                    };
+                    const barcodeInput = document.getElementById('product-barcode-input');
+                    if (barcodeInput) barcodeInput.value = restoredBarcode;
+                    renderSelectedProductBadge();
                 }
 
                 if (item.image_url) {
@@ -1913,6 +2177,33 @@
                     throw new Error("A book copy must be linked to a book.");
                 }
 
+                // Attach (or create) the canonical product for scanned
+                // non-book products, mirroring the book flow above. A brand
+                // new product gets its catalog record from the listing
+                // details the user entered, so the next scan finds it.
+                let canonicalProductId = null;
+                if (selectedProduct && !isBook) {
+                    if (!name && !selectedProduct.name) {
+                        showError("Please enter the product name so we can save it to the catalog.");
+                        return;
+                    }
+                    try {
+                        const productRes = await window.db.findOrCreateProduct({
+                            gtin14: selectedProduct.gtin14,
+                            gtin: selectedProduct.barcode,
+                            barcode: selectedProduct.barcode,
+                            name: name || selectedProduct.name,
+                            brand: selectedProduct.brand,
+                            image_url: imageUrl || selectedProduct.image_url,
+                            description: description || selectedProduct.description,
+                            source: selectedProduct.source
+                        });
+                        canonicalProductId = (productRes && productRes.product && productRes.product.id) || null;
+                    } catch (productErr) {
+                        console.warn('Could not save canonical product (continuing with barcode fields only):', productErr);
+                    }
+                }
+
                 const photos = imageUrl ? [imageUrl] : [];
 
                 const payload = {
@@ -1940,7 +2231,12 @@
                     latitude: itemLatitude || null,
                     longitude: itemLongitude || null,
                     circle_id: selectedCircles[0] || null,
-                    circle_ids: selectedCircles
+                    circle_ids: selectedCircles,
+                    barcode: selectedProduct && !isBook ? selectedProduct.barcode : null,
+                    gtin: selectedProduct && !isBook ? selectedProduct.barcode : null,
+                    gtin14: selectedProduct && !isBook ? selectedProduct.gtin14 : null,
+                    product_id: canonicalProductId,
+                    brand: selectedProduct && !isBook ? (selectedProduct.brand || null) : null
                 };
 
                 // Save last used location to user profile

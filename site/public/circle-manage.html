@@ -43,7 +43,8 @@
     <header class="bg-[#fbf9f6]/90 dark:bg-stone-900/90 backdrop-blur-xl docked full-width top-0 sticky z-50 shadow-[0_6px_24px_rgba(51,51,51,0.06)] border-b border-outline-variant/15">
         <div class="flex justify-between items-center w-full px-4 sm:px-6 py-3.5 max-w-6xl mx-auto">
             <div class="flex items-center gap-4 min-w-0">
-                <a href="index.html" aria-label="Share, Instead. - home" class="text-2xl font-bold text-primary dark:text-primary-fixed-dim tracking-tighter font-headline flex items-center gap-2 shrink-0"><span class="material-symbols-outlined text-primary dark:text-primary-fixed-dim text-2xl" aria-hidden="true">menu_book</span><span>Share, Instead.</span></a>
+                <a href="index.html" aria-label="Share, Instead. - home" title="Home" class="text-2xl font-bold text-primary dark:text-primary-fixed-dim tracking-tighter font-headline flex items-center gap-2 shrink-0 p-2 -m-2 rounded-full hover:bg-stone-200/50 dark:hover:bg-stone-800/50 transition-colors active:scale-95 duration-200"><span class="material-symbols-outlined text-primary dark:text-primary-fixed-dim text-2xl" aria-hidden="true">menu_book</span></a>
+                <a id="header-circle-brand" href="#" title="" aria-label="Go to circle homepage" class="hidden min-w-0 max-w-[30vw] sm:max-w-[220px] truncate font-extrabold text-sm text-primary dark:text-primary-fixed-dim hover:underline cursor-pointer shrink"></a>
                 <a id="back-to-circle-link" href="circles.html" class="group flex items-center gap-2 text-primary dark:text-primary-fixed-dim font-bold transition-all active:scale-95 shrink-0">
                     <span class="material-symbols-outlined transition-transform group-hover:-translate-x-1">arrow_back</span>
                     <span class="label-md">Back to Circle</span>
@@ -690,6 +691,14 @@
             currentCircleId = circle.id;
 
             const circleUrl = window.db.urls.circle(circle);
+            const headerBrand = document.getElementById('header-circle-brand');
+            if (headerBrand) {
+                headerBrand.textContent = circle.name || '';
+                headerBrand.href = circleUrl;
+                headerBrand.title = circle.name || '';
+                headerBrand.classList.remove('hidden');
+                headerBrand.classList.add('inline-block');
+            }
             document.getElementById('back-to-circle-link').href = circleUrl;
             document.getElementById('view-circle-btn').href = circleUrl;
             document.getElementById('denied-back-link').href = circleUrl;
@@ -881,6 +890,12 @@
                 currentCircle = { ...currentCircle, ...patch };
                 selectedBannerFile = null;
                 document.getElementById('manage-circle-title').textContent = currentCircle.name;
+                const headerBrand = document.getElementById('header-circle-brand');
+                if (headerBrand) {
+                    headerBrand.textContent = currentCircle.name || '';
+                    headerBrand.href = window.db.urls.circle(currentCircle);
+                    headerBrand.title = currentCircle.name || '';
+                }
                 populateSettingsForm(currentCircle);
                 showToast('Circle properties saved!');
             } catch (err) {

@@ -14,8 +14,14 @@ import {
     normalizeAuthor,
     normalizeAuthors,
     buildCanonicalBookPayload,
-    getBookCopiesStatus
+    getBookCopiesStatus,
+    cleanGtin,
+    normalizeGtin,
+    buildCanonicalProductPayload
 } from './catalog.js';
+import {
+    lookupProductByBarcode as performProductLookup
+} from './product-lookup.js';
 import {
     lookupBookMetadata as performLookup,
     checkRateLimit,
@@ -384,6 +390,88 @@ export const lookupBookMetadata = onCall({ cors: true }, async (request) => {
     }
 });
 
+/**
+ * Callable Function: lookupProductByBarcode
+ * Resolves a scanned product barcode (GTIN) via the canonical catalog,
+ * then Open Food Facts / Open Products Facts.
+ */
+export const lookupProductByBarcode = onCall({ cors: true }, async (request) => {
+    const actorId = request.auth ? request.auth.uid : null;
+    const { gtin, barcode } = request.data || {};
+
+    try {
+        const result = await performProductLookup({ gtin, barcode, actorId }, { db });
+        return result;
+    } catch (err) {
+        throw new HttpsError('internal', err.message);
+    }
+});
+
+/**
+ * Callable Function: findOrCreateProduct
+ * Finds an existing canonical product by GTIN, or creates a new one from
+ * the listing details supplied by the scanner flow.
+ */
+export const findOrCreateProduct = onCall({ cors: true }, async (request) => {
+    if (!request.auth) {
+        throw new HttpsError('unauthenticated', 'Authentication required.');
+    }
+    const actorId = request.auth.uid;
+    const productData = request.data || {};
+
+    if (!productData.name || typeof productData.name !== 'string' || !productData.name.trim()) {
+        throw new HttpsError('invalid-argument', 'Product name is required.');
+    }
+
+    try {
+        const norm = normalizeGtin(productData.gtin14 || productData.gtin || productData.barcode || '');
+        let matchedDoc = null;
+
+        // 1. Deterministic doc id from GTIN-14
+        if (norm.valid && norm.gtin14) {
+            const directDoc = await db.collection('products').doc(`gtin_${norm.gtin14}`).get();
+            if (directDoc.exists) {
+                matchedDoc = { id: directDoc.id, ...directDoc.data() };
+            }
+        }
+
+        // 2. Query by any candidate GTIN form
+        if (!matchedDoc && norm.gtins.length > 0) {
+            for (const code of norm.gtins) {
+                const snap = await db.collection('products')
+                    .where('gtins', 'array-contains', code)
+                    .limit(1)
+                    .get();
+                if (!snap.empty) {
+                    matchedDoc = { id: snap.docs[0].id, ...snap.docs[0].data() };
+                    break;
+                }
+            }
+        }
+
+        if (matchedDoc) {
+            return { created: false, product: matchedDoc };
+        }
+
+        const payload = buildCanonicalProductPayload({
+            ...productData,
+            created_at: FieldValue.serverTimestamp(),
+            updated_at: FieldValue.serverTimestamp()
+        }, actorId);
+
+        const docId = norm.valid && norm.gtin14
+            ? `gtin_${norm.gtin14}`
+            : db.collection('products').doc().id;
+
+        await db.collection('products').doc(docId).set(payload);
+
+        return { created: true, product: { id: docId, ...payload } };
+    } catch (err) {
+        if (err instanceof HttpsError) throw err;
+        throw new HttpsError('internal', err.message);
+    }
+});
+
 export {
     TRANSACTION_TYPES,
     REQUEST_STATUSES,
@@ -395,5 +483,9 @@ export {
     normalizeAuthors,
     buildCanonicalBookPayload,
     getBookCopiesStatus,
-    performLookup
+    cleanGtin,
+    normalizeGtin,
+    buildCanonicalProductPayload,
+    performLookup,
+    performProductLookup
 };

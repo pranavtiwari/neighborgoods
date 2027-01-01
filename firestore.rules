@@ -479,6 +479,22 @@ service cloud.firestore {
               request.resource.data.request_policy in ['anyone', 'circle_members', 'trusted_only']))
         && (!('trusted_user_ids' in request.resource.data) || (
               request.resource.data.trusted_user_ids is list))
+        // Optional product barcode fields (set by the barcode scan flow)
+        && (!('barcode' in request.resource.data) || request.resource.data.barcode == null || (
+              request.resource.data.barcode is string
+              && request.resource.data.barcode.size() <= 32))
+        && (!('gtin' in request.resource.data) || request.resource.data.gtin == null || (
+              request.resource.data.gtin is string
+              && request.resource.data.gtin.size() <= 20))
+        && (!('gtin14' in request.resource.data) || request.resource.data.gtin14 == null || (
+              request.resource.data.gtin14 is string
+              && request.resource.data.gtin14.size() <= 20))
+        && (!('product_id' in request.resource.data) || request.resource.data.product_id == null || (
+              request.resource.data.product_id is string
+              && request.resource.data.product_id.size() <= 128))
+        && (!('brand' in request.resource.data) || request.resource.data.brand == null || (
+              request.resource.data.brand is string
+              && request.resource.data.brand.size() <= 200))
         // Listings in a universal circle must pick at least one category —
         // seekers discover them through the category carousel.
         && (!('circle_id' in request.resource.data) || request.resource.data.circle_id == null
@@ -526,6 +542,22 @@ service cloud.firestore {
               request.resource.data.request_policy in ['anyone', 'circle_members', 'trusted_only']))
         && (!('trusted_user_ids' in request.resource.data) || (
               request.resource.data.trusted_user_ids is list))
+        // Optional product barcode fields (set by the barcode scan flow)
+        && (!('barcode' in request.resource.data) || request.resource.data.barcode == null || (
+              request.resource.data.barcode is string
+              && request.resource.data.barcode.size() <= 32))
+        && (!('gtin' in request.resource.data) || request.resource.data.gtin == null || (
+              request.resource.data.gtin is string
+              && request.resource.data.gtin.size() <= 20))
+        && (!('gtin14' in request.resource.data) || request.resource.data.gtin14 == null || (
+              request.resource.data.gtin14 is string
+              && request.resource.data.gtin14.size() <= 20))
+        && (!('product_id' in request.resource.data) || request.resource.data.product_id == null || (
+              request.resource.data.product_id is string
+              && request.resource.data.product_id.size() <= 128))
+        && (!('brand' in request.resource.data) || request.resource.data.brand == null || (
+              request.resource.data.brand is string
+              && request.resource.data.brand.size() <= 200))
         // Editing category/circle fields on a universal listing must keep a category.
         && (!request.resource.data.diff(resource.data).affectedKeys()
               .hasAny(['categories', 'category', 'circle_id', 'circle_ids'])
@@ -807,6 +839,50 @@ service cloud.firestore {
         && request.resource.data.updated_at == request.time;
 
       // 4. Delete: Disallow deleting books
+      allow delete: if false;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Products (canonical non-book products keyed by GTIN)
+    // ─────────────────────────────────────────────────────────────────────────
+    match /products/{productId} {
+      // 1. Public read: anyone can read canonical product records
+      allow read: if true;
+
+      // 2. Authenticated create (find-or-create from the barcode scan flow)
+      allow create: if request.auth != null
+        && request.resource.data.created_by == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 200
+        && (!('gtin' in request.resource.data) || request.resource.data.gtin == null || (
+              request.resource.data.gtin is string
+              && request.resource.data.gtin.size() <= 20))
+        && (!('gtin_14' in request.resource.data) || request.resource.data.gtin_14 == null || (
+              request.resource.data.gtin_14 is string
+              && request.resource.data.gtin_14.size() <= 20))
+        && (!('gtins' in request.resource.data) || request.resource.data.gtins is list)
+        && (!('brand' in request.resource.data) || request.resource.data.brand == null || (
+              request.resource.data.brand is string
+              && request.resource.data.brand.size() <= 200))
+        && (!('image_url' in request.resource.data) || request.resource.data.image_url == null || request.resource.data.image_url is string)
+        && (!('description' in request.resource.data) || request.resource.data.description == null || (
+              request.resource.data.description is string
+              && request.resource.data.description.size() <= 5000))
+        && (!('listings_count' in request.resource.data) || (
+              request.resource.data.listings_count is int
+              && request.resource.data.listings_count >= 0))
+        && request.resource.data.created_at == request.time
+        && request.resource.data.updated_at == request.time;
+
+      // 3. Authenticated update: creator/superadmin metadata enrichment only
+      allow update: if request.auth != null
+        && (request.resource.data.created_by == request.auth.uid || isSuperAdmin())
+        && request.resource.data.created_at == resource.data.created_at
+        && request.resource.data.created_by == resource.data.created_by
+        && request.resource.data.updated_at == request.time;
+
+      // 4. Delete: disallow deleting products
       allow delete: if false;
     }
 
