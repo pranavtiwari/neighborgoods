@@ -406,5 +406,78 @@ await test('photo scan: captured photo is attached before any upload or lookup c
         'failures must degrade to manual entry with the photo attached, not a hard error');
 });
 
+// ---------------------------------------------------------------------------
+// Name-based category suggestion in add-item
+// ---------------------------------------------------------------------------
+await test('category suggestion: bar exists and is hidden by default', async () => {
+    const bar = addItemHtml.match(/<div id="category-suggestion"[^>]*class="([^"]*)"/);
+    assert.ok(bar, 'category-suggestion bar must exist');
+    assert.ok(bar[1].split(/\s+/).includes('hidden'), 'category-suggestion must start hidden');
+    assert.ok(addItemHtml.includes('id="category-suggestion-add"'), 'Add button must exist');
+    assert.ok(addItemHtml.includes('id="category-suggestion-dismiss"'), 'Dismiss button must exist');
+    assert.ok(addItemHtml.includes("getElementById('item-name').addEventListener('input'"),
+        'suggestion must listen to the item-name input');
+});
+
+await test('category suggestion: name matching picks the most specific taxonomy entry', async () => {
+    const fn = sliceBetween(addItemHtml,
+        'function escapeRegExp(s) {',
+        'function hideCategorySuggestionBar()').replace(/function hideCategorySuggestionBar\(\)\s*$/, '');
+    const elements = {};
+    const sandbox = {
+        selectedCategories: [],
+        dismissedCategorySuggestions: new Set(),
+        window: {
+            db: {
+                categoryMatches: (a, b) => a === b,
+                CATEGORY_TAXONOMY: {
+                    'electronics/computers': {
+                        label: 'Electronics & Computers',
+                        subcategories: ['laptop', 'laptop sleeve', 'laptop case'],
+                        synonyms: ['electronics', 'computers', 'tech']
+                    },
+                    sports: {
+                        label: 'Sports & Recreation',
+                        subcategories: ['tennis', 'basketball'],
+                        synonyms: ['sports']
+                    }
+                }
+            }
+        },
+        getEffectiveAllowedCategories: () => ['electronics/computers', 'laptop', 'laptop sleeve', 'laptop case', 'sports', 'tennis', 'basketball'],
+        document: { getElementById: (id) => (elements[id] ||= makeEl(id)) }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(fn, sandbox);
+
+    const sleeve = sandbox.findCategorySuggestion('Giving away my laptop sleeve');
+    assert.ok(sleeve, 'should suggest a category for "laptop sleeve"');
+    assert.strictEqual(sleeve.value, 'laptop sleeve', 'most specific subcategory must win over plain "laptop"');
+    assert.match(sleeve.label, /Electronics & Computers > Laptop Sleeve/);
+
+    const laptop = sandbox.findCategorySuggestion('old laptop needs a new home');
+    assert.ok(laptop && laptop.value === 'laptop', 'plain laptop matches the laptop subcategory');
+
+    const racket = sandbox.findCategorySuggestion('tennis racket bag');
+    assert.ok(racket && racket.value === 'tennis', 'racket bag should suggest the tennis chip');
+
+    const none = sandbox.findCategorySuggestion('assorted kitchen bits');
+    assert.strictEqual(none, null, 'unmatched names must not suggest anything');
+
+    const short = sandbox.findCategorySuggestion('tv');
+    assert.strictEqual(short, null, 'names shorter than 3 chars must not suggest');
+
+    sandbox.selectedCategories = ['laptop sleeve'];
+    const afterSelect = sandbox.findCategorySuggestion('laptop sleeve');
+    assert.ok(!afterSelect || afterSelect.value !== 'laptop sleeve',
+        'an already-selected category is never suggested again (falls back to next-best match)');
+
+    sandbox.selectedCategories = [];
+    sandbox.dismissedCategorySuggestions.add('laptop sleeve');
+    const afterDismiss = sandbox.findCategorySuggestion('laptop sleeve');
+    assert.ok(!afterDismiss || afterDismiss.value !== 'laptop sleeve',
+        'a dismissed suggestion stays hidden for that category (falls back to next-best match)');
+});
+
 console.log(`\nUI regression tests: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
