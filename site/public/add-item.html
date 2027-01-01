@@ -404,12 +404,18 @@
                     <div id="barcode-scan-line" class="pointer-events-none absolute inset-x-10 top-1/2 h-0.5 bg-red-500/80 rounded-full animate-pulse"></div>
                 </div>
                 <p id="barcode-scanner-status" class="text-sm text-stone-600 dark:text-stone-400">Starting camera…</p>
+                <button type="button" id="barcode-capture-btn" onclick="captureBarcodePhoto()" class="w-full py-3 bg-primary text-on-primary font-bold text-sm rounded-xl cursor-pointer active:scale-[0.98] transition-all flex items-center justify-center gap-2">
+                    <span class="material-symbols-outlined text-lg">photo_camera</span>
+                    Take a picture instead
+                </button>
+                <p class="text-xs text-stone-500 -mt-2">We'll upload the photo and read the barcode on our servers — the picture also becomes your listing photo.</p>
+                <input type="file" id="barcode-photo-input" accept="image/*" capture="environment" class="hidden">
                 <div class="space-y-2 border-t border-outline-variant/15 pt-4">
                     <label class="block text-xs font-bold uppercase tracking-wider text-stone-500" for="barcode-manual-input">No camera? Type the barcode instead</label>
                     <div class="flex gap-2">
                         <input type="text" id="barcode-manual-input" inputmode="numeric" autocomplete="off" placeholder="UPC / EAN or ISBN…"
                             class="flex-1 min-w-0 bg-surface-container rounded-xl border border-outline-variant/30 py-3 px-4 text-sm focus:ring-2 focus:ring-primary"
-                            onkeydown="if(event.key === 'Enter'){ event.preventDefault(); submitManualIsbn(); }">
+                            onkeydown="if(event.key === 'Enter'){ event.preventDefault(); submitManualBarcode(); }">
                         <button type="button" onclick="submitManualBarcode()" class="px-4 py-3 bg-primary text-on-primary font-bold text-sm rounded-xl cursor-pointer active:scale-[0.98] transition-all shrink-0">Use Barcode</button>
                     </div>
                 </div>
@@ -1099,6 +1105,124 @@
         }
         window.submitManualBarcode = submitManualBarcode;
         window.submitManualIsbn = submitManualBarcode;
+
+        // --- Photo capture: upload a picture, backend reads the barcode ---
+        let barcodePhotoBusy = false;
+
+        function attachBarcodePhoto(file) {
+            selectedFile = file;
+            imagePreview.src = URL.createObjectURL(file);
+            uploadPlaceholder.classList.add('hidden');
+            previewContainer.classList.remove('hidden');
+        }
+
+        async function downscaleBarcodePhoto(file) {
+            // Storage rules cap uploads at 5MB; phone camera photos can exceed that.
+            if (!file || file.size <= 4500000) return file;
+            try {
+                const bitmap = await createImageBitmap(file);
+                const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(bitmap.width * scale);
+                canvas.height = Math.round(bitmap.height * scale);
+                canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+                return blob ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
+            } catch (e) {
+                return file;
+            }
+        }
+
+        async function uploadAndLookupBarcodePhoto(inputFile) {
+            if (barcodePhotoBusy) return;
+            barcodePhotoBusy = true;
+            barcodeScanHandled = true; // pause live-scan routing while the photo lookup runs
+            const file = await downscaleBarcodePhoto(inputFile);
+            try {
+                const user = firebase.auth().currentUser;
+                if (!user) throw new Error('You must be signed in to scan a barcode photo.');
+
+                setBarcodeStatus('Uploading photo…');
+                const path = `barcode-scans/${user.uid}/${Date.now()}.jpg`;
+                const downloadUrl = await window.db.uploadFile(path, file);
+                if (!downloadUrl || String(downloadUrl).startsWith('data:')) {
+                    throw new Error('Photo upload failed. Check your connection and try again.');
+                }
+
+                setBarcodeStatus('Reading barcode on the server…');
+                const fn = firebase.functions().httpsCallable('lookupBarcodeFromImage');
+                const res = await Promise.race([
+                    fn({ imagePath: path }),
+                    new Promise((_, reject) => setTimeout(
+                        () => reject(new Error('lookupBarcodeFromImage callable timed out')), 45000))
+                ]);
+                const data = (res && res.data) || {};
+
+                // The captured picture becomes the listing photo either way.
+                attachBarcodePhoto(file);
+                barcodeScanHandled = true;
+                closeBarcodeScanner();
+
+                if (data.kind === 'isbn') {
+                    if (data.book) {
+                        const bookInput = document.getElementById('book-lookup-input');
+                        if (bookInput) bookInput.value = data.barcode || '';
+                        applySelectedBook(data.book);
+                    } else {
+                        applyScannedIsbn(data.barcode);
+                    }
+                } else if (data.kind === 'product') {
+                    const norm = window.db.normalizeGtin(data.gtin14 || data.barcode || '');
+                    if (norm.valid) {
+                        if (data.product) {
+                            applyScannedProductData(norm, data.product);
+                        } else {
+                            applyScannedProduct(norm.gtin14, norm.gtin);
+                        }
+                    }
+                } else {
+                    // No readable barcode: photo is attached for manual entry.
+                    const statusDiv = document.getElementById('product-lookup-status');
+                    if (statusDiv) {
+                        statusDiv.className = 'mt-3 text-xs text-amber-700 font-medium';
+                        statusDiv.textContent = 'We could not read a barcode in that photo — the picture is attached to your listing. Enter the barcode or product name manually.';
+                        statusDiv.classList.remove('hidden');
+                    }
+                    const nameInput = document.getElementById('item-name');
+                    if (nameInput) nameInput.focus();
+                }
+            } catch (err) {
+                console.warn('Barcode photo lookup failed:', err);
+                setBarcodeStatus('Could not look up that photo: ' + (err.message || 'unknown error') + '. Try again, type the barcode, or cancel.', true);
+            } finally {
+                barcodePhotoBusy = false;
+            }
+        }
+
+        async function captureBarcodePhoto() {
+            if (barcodePhotoBusy) return;
+            const video = document.getElementById('barcode-video');
+            if (barcodeStream && video && video.readyState >= 2 && video.videoWidth > 0) {
+                const canvas = document.createElement('canvas');
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                canvas.getContext('2d').drawImage(video, 0, 0);
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+                if (blob) {
+                    await uploadAndLookupBarcodePhoto(new File([blob], `barcode-${Date.now()}.jpg`, { type: 'image/jpeg' }));
+                    return;
+                }
+            }
+            // No live frame (fallback scanner or camera unavailable): use the camera app.
+            document.getElementById('barcode-photo-input')?.click();
+        }
+        window.captureBarcodePhoto = captureBarcodePhoto;
+
+        document.getElementById('barcode-photo-input')?.addEventListener('change', async (e) => {
+            const file = e.target.files && e.target.files[0];
+            e.target.value = '';
+            if (file) await uploadAndLookupBarcodePhoto(file);
+        });
 
         function loadHtml5QrcodeLib() {
             return new Promise((resolve, reject) => {

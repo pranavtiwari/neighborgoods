@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getStorage } from 'firebase-admin/storage';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import {
     TRANSACTION_TYPES,
@@ -22,6 +23,9 @@ import {
 import {
     lookupProductByBarcode as performProductLookup
 } from './product-lookup.js';
+import {
+    lookupBarcodeFromImage as performBarcodeImageLookup
+} from './barcode-image.js';
 import {
     lookupBookMetadata as performLookup,
     checkRateLimit,
@@ -472,6 +476,30 @@ export const findOrCreateProduct = onCall({ cors: true }, async (request) => {
     }
 });
 
+/**
+ * Callable Function: lookupBarcodeFromImage
+ * Downloads a barcode photo the client uploaded to
+ * `barcode-scans/{uid}/…`, decodes the barcode server-side, and returns
+ * the routed book/product metadata lookup result.
+ */
+export const lookupBarcodeFromImage = onCall({ cors: true }, async (request) => {
+    if (!request.auth) {
+        throw new HttpsError('unauthenticated', 'Authentication required.');
+    }
+    const actorId = request.auth.uid;
+    const { imagePath } = request.data || {};
+
+    try {
+        const result = await performBarcodeImageLookup(
+            { imagePath, actorId },
+            { db, bucket: getStorage().bucket() }
+        );
+        return result;
+    } catch (err) {
+        throw new HttpsError('internal', err.message);
+    }
+});
+
 export {
     TRANSACTION_TYPES,
     REQUEST_STATUSES,
@@ -487,5 +515,6 @@ export {
     normalizeGtin,
     buildCanonicalProductPayload,
     performLookup,
-    performProductLookup
+    performProductLookup,
+    performBarcodeImageLookup
 };
