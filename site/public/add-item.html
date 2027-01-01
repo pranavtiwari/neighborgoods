@@ -341,6 +341,39 @@
         </div>
     </div>
 
+    <!-- Barcode Scanner Modal (Issue #25): live camera with manual fallback -->
+    <div id="barcode-scanner-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-[100] hidden flex flex-col items-center justify-center p-4">
+        <div class="bg-surface dark:bg-stone-900 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
+            <div class="px-6 py-4 border-b border-outline-variant/15 flex justify-between items-center shrink-0">
+                <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-2xl">barcode_scanner</span>
+                    <h3 class="font-bold text-lg">Scan ISBN Barcode</h3>
+                </div>
+                <button type="button" onclick="closeBarcodeScanner()" class="material-symbols-outlined hover:bg-stone-200 dark:hover:bg-stone-800 p-2 rounded-full cursor-pointer" aria-label="Close scanner">close</button>
+            </div>
+            <div class="p-6 overflow-y-auto space-y-4">
+                <div class="relative rounded-2xl overflow-hidden bg-black aspect-[4/3]">
+                    <video id="barcode-video" class="w-full h-full object-cover" playsinline muted></video>
+                    <div id="barcode-qr-reader" class="hidden absolute inset-0"></div>
+                    <div id="barcode-scan-line" class="pointer-events-none absolute inset-x-10 top-1/2 h-0.5 bg-red-500/80 rounded-full animate-pulse"></div>
+                </div>
+                <p id="barcode-scanner-status" class="text-sm text-stone-600 dark:text-stone-400">Starting camera…</p>
+                <div class="space-y-2 border-t border-outline-variant/15 pt-4">
+                    <label class="block text-xs font-bold uppercase tracking-wider text-stone-500" for="barcode-manual-input">No camera? Type the ISBN instead</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="barcode-manual-input" inputmode="numeric" autocomplete="off" placeholder="9780141439518"
+                            class="flex-1 min-w-0 bg-surface-container rounded-xl border border-outline-variant/30 py-3 px-4 text-sm focus:ring-2 focus:ring-primary"
+                            onkeydown="if(event.key === 'Enter'){ event.preventDefault(); submitManualIsbn(); }">
+                        <button type="button" onclick="submitManualIsbn()" class="px-4 py-3 bg-primary text-on-primary font-bold text-sm rounded-xl cursor-pointer active:scale-[0.98] transition-all shrink-0">Use ISBN</button>
+                    </div>
+                </div>
+            </div>
+            <div class="px-6 py-4 border-t border-outline-variant/15 shrink-0">
+                <button type="button" onclick="closeBarcodeScanner()" class="w-full py-3 border border-outline/30 font-semibold rounded-xl text-sm hover:bg-surface-container active:scale-[0.98] transition-all cursor-pointer">Cancel</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Bulk Import Modal (Issue #25) -->
     <div id="bulk-import-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-[100] hidden flex flex-col items-center justify-center p-4">
         <div class="bg-surface dark:bg-stone-900 rounded-3xl w-full max-w-xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
@@ -692,18 +725,209 @@
         window.clearSelectedBook = clearSelectedBook;
 
         // --- Barcode / ISBN Scanner (Issue #25) ---
-        async function openBarcodeScanner() {
-            const raw = prompt("Scan or type an ISBN barcode (10 or 13 digits):");
-            if (!raw) return;
-            const clean = window.db.cleanIsbn(raw);
-            if (!clean) {
-                alert("Please enter a valid ISBN barcode number.");
-                return;
+        // Live camera scanning: native BarcodeDetector where available
+        // (Chrome/Edge), html5-qrcode (ZXing) fallback loaded from jsDelivr,
+        // and a manual-ISBN fallback inside the modal if the camera is
+        // unavailable or permission is denied.
+        let barcodeStream = null;
+        let barcodeRafId = null;
+        let barcodeDetector = null;
+        let html5QrCodeInstance = null;
+        let barcodeScanHandled = false;
+
+        function setBarcodeStatus(msg, isError = false) {
+            const el = document.getElementById('barcode-scanner-status');
+            if (!el) return;
+            el.textContent = msg;
+            el.className = isError
+                ? 'text-sm font-semibold text-red-600 dark:text-red-400'
+                : 'text-sm text-stone-600 dark:text-stone-400';
+        }
+
+        function stopBarcodeScan() {
+            if (barcodeRafId) { cancelAnimationFrame(barcodeRafId); barcodeRafId = null; }
+            barcodeDetector = null;
+            if (barcodeStream) {
+                barcodeStream.getTracks().forEach(t => t.stop());
+                barcodeStream = null;
             }
+            const video = document.getElementById('barcode-video');
+            if (video) {
+                try { video.pause(); } catch (e) { /* already stopped */ }
+                video.srcObject = null;
+            }
+            if (html5QrCodeInstance) {
+                const inst = html5QrCodeInstance;
+                html5QrCodeInstance = null;
+                Promise.resolve()
+                    .then(() => inst.stop())
+                    .catch(() => {})
+                    .then(() => { try { inst.clear(); } catch (e) { /* already cleared */ } });
+                const host = document.getElementById('barcode-qr-reader');
+                if (host) host.innerHTML = '';
+            }
+        }
+
+        function closeBarcodeScanner() {
+            stopBarcodeScan();
+            const modal = document.getElementById('barcode-scanner-modal');
+            if (modal) modal.classList.add('hidden');
+            barcodeScanHandled = false;
+        }
+        window.closeBarcodeScanner = closeBarcodeScanner;
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            const modal = document.getElementById('barcode-scanner-modal');
+            if (modal && !modal.classList.contains('hidden')) closeBarcodeScanner();
+        });
+
+        function applyScannedIsbn(clean) {
+            barcodeScanHandled = true;
+            closeBarcodeScanner();
             const input = document.getElementById('book-lookup-input');
             if (input) {
                 input.value = clean;
                 performBookLookup();
+            }
+        }
+
+        function handleScannedIsbn(raw) {
+            if (barcodeScanHandled) return;
+            const clean = window.db.cleanIsbn(raw);
+            if (!clean) {
+                setBarcodeStatus('That barcode does not look like an ISBN — keep aiming at the back-cover barcode.', true);
+                return;
+            }
+            applyScannedIsbn(clean);
+        }
+
+        function submitManualIsbn() {
+            const el = document.getElementById('barcode-manual-input');
+            const clean = window.db.cleanIsbn(el ? el.value : '');
+            if (!clean) {
+                setBarcodeStatus('Please enter a valid ISBN (10 or 13 digits).', true);
+                return;
+            }
+            applyScannedIsbn(clean);
+        }
+        window.submitManualIsbn = submitManualIsbn;
+
+        function loadHtml5QrcodeLib() {
+            return new Promise((resolve, reject) => {
+                if (window.Html5Qrcode) return resolve(window.Html5Qrcode);
+                const s = document.createElement('script');
+                s.src = 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js';
+                s.onload = () => resolve(window.Html5Qrcode);
+                s.onerror = () => reject(new Error('Could not load the barcode scanner library.'));
+                document.head.appendChild(s);
+            });
+        }
+
+        async function startFallbackScanner(video) {
+            const Html5QrcodeLib = await loadHtml5QrcodeLib();
+            if (!Html5QrcodeLib) throw new Error('Barcode scanner library unavailable.');
+            const readerEl = document.getElementById('barcode-qr-reader');
+            const scanLine = document.getElementById('barcode-scan-line');
+            if (video) video.classList.add('hidden');
+            if (scanLine) scanLine.classList.add('hidden');
+            if (readerEl) readerEl.classList.remove('hidden');
+
+            html5QrCodeInstance = new Html5QrcodeLib('barcode-qr-reader');
+            const fmt = window.Html5QrcodeSupportedFormats || {};
+            const formats = ['EAN_13', 'EAN_8', 'UPC_A', 'UPC_E']
+                .map(name => fmt[name])
+                .filter(v => v !== undefined);
+            await html5QrCodeInstance.start(
+                { facingMode: 'environment' },
+                {
+                    fps: 10,
+                    qrbox: { width: 260, height: 160 },
+                    aspectRatio: 4 / 3,
+                    ...(formats.length ? { formatsToSupport: formats } : {})
+                },
+                (decodedText) => handleScannedIsbn(decodedText),
+                () => { /* per-frame decode failures are expected while aiming */ }
+            );
+            setBarcodeStatus('Point your camera at the barcode on the back cover…');
+        }
+
+        async function startNativeScanner(video) {
+            barcodeDetector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+            barcodeStream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: { ideal: 'environment' } },
+                audio: false
+            });
+            video.srcObject = barcodeStream;
+            await video.play();
+            setBarcodeStatus('Point your camera at the barcode on the back cover…');
+
+            let lastDetectAt = 0;
+            const tick = async () => {
+                if (!barcodeDetector) return; // scanner stopped
+                const now = performance.now();
+                if (now - lastDetectAt >= 150 && video.readyState >= 2) {
+                    lastDetectAt = now;
+                    try {
+                        const codes = await barcodeDetector.detect(video);
+                        if (codes && codes.length && codes[0].rawValue) {
+                            handleScannedIsbn(codes[0].rawValue);
+                            return;
+                        }
+                    } catch (detectErr) {
+                        // Transient per-frame decode errors: keep scanning.
+                    }
+                }
+                barcodeRafId = requestAnimationFrame(tick);
+            };
+            barcodeRafId = requestAnimationFrame(tick);
+        }
+
+        async function openBarcodeScanner() {
+            const modal = document.getElementById('barcode-scanner-modal');
+            if (!modal) return;
+            modal.classList.remove('hidden');
+            barcodeScanHandled = false;
+
+            const manualInput = document.getElementById('barcode-manual-input');
+            if (manualInput) manualInput.value = '';
+            const video = document.getElementById('barcode-video');
+            const readerEl = document.getElementById('barcode-qr-reader');
+            const scanLine = document.getElementById('barcode-scan-line');
+            if (video) video.classList.remove('hidden');
+            if (scanLine) scanLine.classList.remove('hidden');
+            if (readerEl) { readerEl.classList.add('hidden'); readerEl.innerHTML = ''; }
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                setBarcodeStatus('Camera is not available in this browser — type the ISBN below instead.', true);
+                if (manualInput) manualInput.focus();
+                return;
+            }
+
+            setBarcodeStatus('Starting camera…');
+            try {
+                if ('BarcodeDetector' in window) {
+                    await startNativeScanner(video);
+                } else {
+                    await startFallbackScanner(video);
+                }
+            } catch (err) {
+                console.warn('Barcode camera start failed, trying fallback:', err);
+                stopBarcodeScan();
+                try {
+                    if (!('BarcodeDetector' in window)) throw err;
+                    if (video) video.classList.remove('hidden');
+                    await startFallbackScanner(video);
+                } catch (fallbackErr) {
+                    console.warn('Barcode fallback scanner failed:', fallbackErr);
+                    stopBarcodeScan();
+                    setBarcodeStatus(
+                        'Could not start the camera' +
+                        (fallbackErr && fallbackErr.name ? ` (${fallbackErr.name})` : '') +
+                        '. Check camera permission, or type the ISBN below.',
+                        true
+                    );
+                }
             }
         }
         window.openBarcodeScanner = openBarcodeScanner;

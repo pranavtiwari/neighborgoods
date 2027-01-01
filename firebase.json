@@ -72,7 +72,7 @@
           },
           {
             "key": "Permissions-Policy",
-            "value": "geolocation=(self), camera=(), microphone=(self)"
+            "value": "geolocation=(self), camera=(self), microphone=(self)"
           },
           {
             "key": "Content-Security-Policy",
