@@ -4291,6 +4291,97 @@ await test('Flow 26: General circle role management (Make Admin, Remove Admin, L
 });
 
 // ==========================================
+// FLOW 27: Universal circles (open commons, distance ranking, category carousel)
+// ==========================================
+await test('Flow 27: Universal circles — helpers, category ranking, distance, category-required enforcement', async () => {
+    // 1. Setup giver + seeker
+    await window.registerWithEmail('giver@test.com', 'SecurePassword123', 'Giver');
+    const giverUid = firebase.auth().currentUser.uid;
+    await window.registerWithEmail('seeker@test.com', 'SecurePassword123', 'Seeker');
+    const seekerUid = firebase.auth().currentUser.uid;
+
+    // 2. Universal detection helper
+    assert.strictEqual(window.db.isUniversalCircle({ is_universal: true }), true);
+    assert.strictEqual(window.db.isUniversalCircle({ is_universal: false }), false);
+    assert.strictEqual(window.db.isUniversalCircle({}), false);
+    assert.strictEqual(window.db.isUniversalCircle(null), false);
+
+    // 3. Distance helper: NYC -> LA ~2445mi, same point 0, invalid -> null
+    const nycLa = window.db.distanceMiles(40.7128, -74.0060, 34.0522, -118.2437);
+    assert.ok(nycLa > 2400 && nycLa < 2500, `NYC-LA distance sane, got ${nycLa}`);
+    assert.strictEqual(window.db.distanceMiles(1, 2, 1, 2), 0);
+    assert.strictEqual(window.db.distanceMiles(null, 2, 1, 2), null);
+    assert.strictEqual(window.db.distanceMiles(1, 2, undefined, 2), null);
+
+    // 4. Category ranking: available desc, total desc, label asc; subcats roll up
+    const ranked = window.db.rankUniversalCategories([
+        { categories: ['books', 'fiction'], category: 'fiction', status: 'available', is_available: true },
+        { categories: ['books'], category: 'books', status: 'borrowed', is_available: false },
+        { categories: ['drill'], category: 'drill', status: 'available', is_available: true },
+        { categories: ['garden'], category: 'garden', status: 'available', is_available: true },
+        { categories: ['garden'], category: 'garden', is_available: false },
+        { categories: ['kitchen'], category: 'kitchen', is_available: false },
+        { name: 'Uncategorized no-category item', is_available: true }
+    ]);
+    assert.deepStrictEqual(ranked.map(r => r.value), ['books', 'garden', 'power', 'kitchen']);
+    assert.strictEqual(ranked[0].available, 1);
+    assert.strictEqual(ranked[0].total, 2);
+    assert.strictEqual(ranked[0].icon, 'menu_book');
+    assert.strictEqual(ranked[1].label, 'Garden Tools');
+    assert.strictEqual(ranked[2].icon, 'electrical_services');
+    assert.strictEqual(ranked[3].available, 0);
+
+    // 5. Create a universal Gift of Giving circle and list a categorized giveaway
+    firebase.auth().currentUser = { uid: giverUid };
+    const giftCircle = await window.db.createCircle({
+        name: 'The Gift of Giving',
+        description: 'Give away what you no longer need',
+        is_private: false,
+        is_universal: true,
+        preferred_listing_type: 'giveaway'
+    }, giverUid);
+    assert.ok(giftCircle.id);
+    const storedCircle = await window.db.getCircle(giftCircle.id);
+    assert.strictEqual(window.db.isUniversalCircle(storedCircle), true);
+    assert.strictEqual(storedCircle.preferred_listing_type, 'giveaway');
+
+    const universalCircles = await window.db.getUniversalCircles();
+    assert.ok(universalCircles.some(c => c.id === giftCircle.id), 'getUniversalCircles finds it');
+
+    const giveaway = await window.db.addItem({
+        name: 'Spare garden hose',
+        description: 'Works fine, downsizing',
+        category: 'garden',
+        categories: ['garden'],
+        listing_type: 'giveaway',
+        is_available: true,
+        owner_id: giverUid,
+        circle_id: giftCircle.id,
+        circle_ids: [giftCircle.id]
+    });
+    assert.ok(giveaway.id);
+
+    // 6. Un-categorized listing into a universal circle is rejected
+    await assert.rejects(async () => {
+        await window.db.addItem({
+            name: 'Mystery box',
+            listing_type: 'giveaway',
+            is_available: true,
+            owner_id: giverUid,
+            circle_id: giftCircle.id,
+            circle_ids: [giftCircle.id]
+        });
+    }, /universal circles need/);
+
+    // 7. A signed-in non-member seeker can browse the universal inventory
+    firebase.auth().currentUser = { uid: seekerUid };
+    const seekerMembership = await window.db.getCircleMembership(giftCircle.id, seekerUid);
+    assert.strictEqual(seekerMembership, null, 'Seeker never joined');
+    const browsed = await window.db.getCircleItems(giftCircle.id);
+    assert.ok(browsed.some(i => i.id === giveaway.id), 'Non-member seeker sees the giveaway listing');
+});
+
+// ==========================================
 // RESULTS REPORT
 // ==========================================
 console.log('\n==========================================');

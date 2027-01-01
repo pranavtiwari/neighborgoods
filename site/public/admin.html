@@ -352,7 +352,7 @@
                     <div class="min-w-0">
                         <div class="flex items-center gap-2">
                             <p class="font-bold text-sm text-on-surface truncate">${escapeHtml(c.name || 'Untitled')}</p>
-                            ${c.is_private ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-200 text-stone-700">Private</span>' : '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Public</span>'}
+                            ${c.is_universal ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-700">Universal · open to everyone</span>' : ''} ${c.is_private ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-200 text-stone-700">Private</span>' : '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Public</span>'}
                         </div>
                         <p class="text-xs text-stone-500">${Number(c.member_count || 0)} members &middot; Creator: <span class="font-mono">${escapeHtml(c.created_by || '—')}</span></p>
                     </div>

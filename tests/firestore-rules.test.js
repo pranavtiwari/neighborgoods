@@ -1105,5 +1105,59 @@ await test('superadmins: regular user cannot self-escalate; superadmin can manag
     await assertSucceeds(dbFor(SUPER).collection('circles').doc('c1').delete());
 });
 
+// ------------------------------------------------------------ universal circles
+await test('universal circles: superadmin-only designation; universal listings need a category', async () => {
+    const ROOT = 'root-uid';
+    await seed(async db => {
+        await db.collection('superadmins').doc(ROOT).set({
+            uid: ROOT, role: 'superadmin', is_active: true, granted_by: 'cli-script'
+        });
+        await db.collection('circles').doc('gift').set({
+            name: 'The Gift of Giving', created_by: ALICE, is_private: false,
+            is_universal: true, preferred_listing_type: 'giveaway'
+        });
+        await db.collection('circles').doc('hood').set({
+            name: 'Oak St', created_by: ALICE, is_private: true, is_universal: false
+        });
+        await db.collection('circles').doc('hood2').set({
+            name: 'Elm St', created_by: ALICE, is_private: true, is_universal: false
+        });
+    });
+
+    // Creator (not superadmin) cannot create a universal circle or preset its type
+    await assertFails(dbFor(ALICE).collection('circles').doc('mine').set({
+        name: 'Mine', created_by: ALICE, is_universal: true
+    }));
+    await assertFails(dbFor(ALICE).collection('circles').doc('mine').set({
+        name: 'Mine', created_by: ALICE, preferred_listing_type: 'giveaway'
+    }));
+    await assertSucceeds(dbFor(ALICE).collection('circles').doc('mine').set({
+        name: 'Mine', created_by: ALICE, is_universal: false
+    }));
+
+    // Creator cannot flip an existing circle to universal, but can edit other fields
+    await assertFails(dbFor(ALICE).collection('circles').doc('hood').update({ is_universal: true }));
+    await assertFails(dbFor(ALICE).collection('circles').doc('hood').update({ preferred_listing_type: 'giveaway' }));
+    await assertSucceeds(dbFor(ALICE).collection('circles').doc('hood').update({ description: 'still editable' }));
+
+    // Superadmin can designate and preset
+    await assertSucceeds(dbFor(ROOT).collection('circles').doc('hood').update({
+        is_universal: true, preferred_listing_type: 'giveaway'
+    }));
+
+    // Universal listings require a category; non-universal legacy path unchanged
+    const base = {
+        name: 'Garden hose', owner_id: ALICE, circle_id: 'gift',
+        visibility: 'public', listing_type: 'giveaway', is_available: true, status: 'available'
+    };
+    await assertFails(dbFor(ALICE).collection('items').doc('i1').set({ ...base }));
+    await assertFails(dbFor(ALICE).collection('items').doc('i2').set({ ...base, categories: [], category: 'garden' }));
+    await assertFails(dbFor(ALICE).collection('items').doc('i2b').set({ ...base, categories: ['garden'] }));
+    await assertSucceeds(dbFor(ALICE).collection('items').doc('i3').set({ ...base, categories: ['garden'], category: 'garden' }));
+    await assertSucceeds(dbFor(ALICE).collection('items').doc('i4').set({
+        name: 'Legacy item', owner_id: ALICE, circle_id: 'hood2', is_available: true
+    }));
+});
+
 console.log(`\nEMULATOR RULES SUITE: ${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

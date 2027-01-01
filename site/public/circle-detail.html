@@ -198,10 +198,14 @@
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div class="min-w-0">
                     <div class="flex items-center gap-2.5 mb-1.5">
-                        <span class="label-md text-primary">Neighborhood Circle</span>
+                        <span id="circle-kind-label" class="label-md text-primary">Neighborhood Circle</span>
                         <span id="privacy-badge" class="hidden items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant border border-outline-variant/25">
                             <span class="material-symbols-outlined text-xs" style="font-size:14px">lock</span>
                             Private
+                        </span>
+                        <span id="universal-badge" class="hidden items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-300/60 dark:bg-purple-950/50 dark:text-purple-200">
+                            <span class="material-symbols-outlined" style="font-size:14px">public</span>
+                            Universal · Open to everyone
                         </span>
                     </div>
                     <h1 id="circle-name" class="text-3xl sm:text-4xl font-black text-on-surface tracking-tight leading-tight">Loading...</h1>
@@ -257,6 +261,23 @@
             <button onclick="handleJoin()" class="px-5 py-2.5 rounded-xl bg-forest-gradient text-white font-bold text-xs shadow-md hover:opacity-95 active:scale-95 transition-all whitespace-nowrap cursor-pointer">
                 Join Circle
             </button>
+        </div>
+
+        <!-- Universal Circle Banner (signed-in: browse/transact without joining) -->
+        <div id="universal-banner" class="hidden bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/50 rounded-2xl p-4 sm:p-5 mb-6 flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
+            <div class="flex items-center gap-3.5 min-w-0">
+                <div class="w-10 h-10 rounded-full bg-purple-600/15 flex items-center justify-center text-purple-700 dark:text-purple-300 flex-shrink-0">
+                    <span class="material-symbols-outlined text-2xl">public</span>
+                </div>
+                <div class="min-w-0">
+                    <h4 class="font-bold text-sm text-on-surface">Everyone's welcome here — no membership needed</h4>
+                    <p class="text-xs text-on-surface-variant">Browse nearby listings and claim what you can use, or pass on something you no longer need.</p>
+                </div>
+            </div>
+            <a id="universal-give-cta" href="#" class="px-5 py-2.5 rounded-xl bg-purple-600 text-white font-bold text-xs shadow-md hover:opacity-95 active:scale-95 transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 shrink-0">
+                <span class="material-symbols-outlined text-base">volunteer_activism</span>
+                <span id="universal-give-cta-label">Add a listing</span>
+            </a>
         </div>
 
         <!-- Private circle non-member gate -->
@@ -330,6 +351,14 @@
 
             <!-- Tab 1: Shared Items (Full-Width Inventory) -->
             <div id="inventory-section-wrapper" role="tabpanel" class="space-y-4">
+                <div id="universal-category-carousel-wrap" class="hidden">
+                    <div class="flex items-center justify-between mb-2">
+                        <h3 class="text-sm font-extrabold text-on-surface flex items-center gap-1.5"><span class="material-symbols-outlined text-lg text-purple-600">category</span> Browse by category</h3>
+                        <span class="text-xs text-on-surface-variant">Most available first</span>
+                    </div>
+                    <div id="universal-category-carousel" class="flex gap-3 overflow-x-auto pb-2 hide-scrollbar snap-x"></div>
+                    <p id="universal-distance-note" class="hidden items-center gap-1 text-xs text-on-surface-variant mt-1"><span class="material-symbols-outlined text-[14px]">location_off</span><span id="universal-distance-note-text"></span></p>
+                </div>
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div id="category-filter-chips-container" class="flex gap-2 overflow-x-auto pb-1 hide-scrollbar flex-1 min-w-[200px]">
                         <!-- Category Filter Chips rendered dynamically -->
@@ -338,6 +367,10 @@
                         <button type="button" id="location-sort-btn" onclick="toggleLocationSort()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant/30 bg-surface-container-low text-xs font-bold text-stone-600 hover:text-primary hover:bg-primary/10 hover:border-primary/30 transition-all cursor-pointer" title="Sort items by distance from you">
                             <span class="material-symbols-outlined text-[16px]">location_on</span>
                             <span>Near me</span>
+                        </button>
+                        <button type="button" id="available-only-btn" class="hidden items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant/30 bg-surface-container-low text-xs font-bold text-stone-600 hover:text-primary hover:bg-primary/10 hover:border-primary/30 transition-all cursor-pointer" title="Show available listings only">
+                            <span class="material-symbols-outlined text-[16px]">check_circle</span>
+                            <span>Available only</span>
                         </button>
                         <button type="button" id="share-item-btn" class="hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold transition-all cursor-pointer">
                             <span class="material-symbols-outlined text-[16px]">add</span>
@@ -827,6 +860,30 @@
         let userLocation = null; // { lat, lng }
         let isLocationSortActive = false;
         let activeCategoryFilter = 'all';
+        let universalAvailableOnly = false;
+
+        function isUniversalCirclePage() {
+            return !!(currentCircle && currentCircle.is_universal === true);
+        }
+
+        function itemIsAvailable(item) {
+            return !!item && item.is_available !== false && (!item.status || item.status === 'available') && !item.is_withdrawn;
+        }
+
+        function formatDistanceMiles(dist) {
+            if (dist == null || !isFinite(dist)) return '';
+            return dist < 1 ? `${dist.toFixed(1)} mi away` : `${Math.round(dist)} mi away`;
+        }
+
+        function updateAvailableOnlyBtn() {
+            const btn = document.getElementById('available-only-btn');
+            if (!btn) return;
+            btn.innerHTML = `<span class="material-symbols-outlined text-[16px]"${universalAvailableOnly ? " style=\"font-variation-settings: 'FILL' 1;\"" : ''}>check_circle</span><span>Available only</span>`;
+            btn.classList.toggle('text-primary', universalAvailableOnly);
+            btn.classList.toggle('bg-primary/10', universalAvailableOnly);
+            btn.classList.toggle('border-primary/30', universalAvailableOnly);
+            btn.classList.toggle('text-stone-600', !universalAvailableOnly);
+        }
 
         // Haversine distance formula (returns distance in miles)
         function getDistance(lat1, lon1, lat2, lon2) {
@@ -899,6 +956,48 @@
             });
         }
 
+        function renderUniversalCategoryCarousel() {
+            const wrap = document.getElementById('universal-category-carousel-wrap');
+            const container = document.getElementById('universal-category-carousel');
+            const chipsContainer = document.getElementById('category-filter-chips-container');
+            if (!wrap || !container) return;
+
+            if (!isUniversalCirclePage()) {
+                wrap.classList.add('hidden');
+                if (chipsContainer) chipsContainer.classList.remove('hidden');
+                return;
+            }
+            wrap.classList.remove('hidden');
+            // The carousel replaces the plain chips on universal circles.
+            if (chipsContainer) chipsContainer.classList.add('hidden');
+
+            const ranked = window.db.rankUniversalCategories(allInventoryItems);
+            const scrollLeft = container.scrollLeft;
+            const card = (value, label, icon, available, total) => {
+                const isActive = activeCategoryFilter === value;
+                return `<button type="button" data-universal-category="${value}" class="snap-start shrink-0 w-[136px] text-left rounded-2xl border p-3.5 flex flex-col gap-2 transition-all cursor-pointer active:scale-[0.98] ${isActive ? 'border-primary bg-primary/10 ring-2 ring-primary/40' : 'border-outline-variant/30 bg-surface-container-low hover:border-primary/40 hover:bg-primary/5'}">
+                    <span class="w-9 h-9 rounded-xl ${isActive ? 'bg-primary text-on-primary' : 'bg-purple-600/10 text-purple-700 dark:text-purple-300'} flex items-center justify-center"><span class="material-symbols-outlined text-xl">${icon}</span></span>
+                    <span class="font-bold text-sm text-on-surface leading-tight line-clamp-1">${escapeHtml(label)}</span>
+                    <span class="text-[11px] font-semibold text-on-surface-variant">${available} available${total !== available ? ` · ${total} listed` : ''}</span>
+                </button>`;
+            };
+
+            let html = card('all', 'All', 'apps',
+                allInventoryItems.filter(itemIsAvailable).length, allInventoryItems.length);
+            ranked.forEach(c => { html += card(c.value, c.label, c.icon, c.available, c.total); });
+            container.innerHTML = html;
+            container.scrollLeft = scrollLeft;
+
+            container.querySelectorAll('[data-universal-category]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    activeCategoryFilter = btn.getAttribute('data-universal-category');
+                    renderCategoryChips();
+                    renderUniversalCategoryCarousel();
+                    handleInventorySearch();
+                });
+            });
+        }
+
         async function loadCircleStats(circleId) {
             try {
                 // 1. Listings count
@@ -963,9 +1062,9 @@
 
             inventoryContainer.innerHTML = items.map(item => {
                 let distanceHtml = '';
-                if (userLocation && item.latitude && item.longitude && isLocationSortActive) {
+                if (userLocation && item.latitude && item.longitude && (isLocationSortActive || isUniversalCirclePage())) {
                     const dist = getDistance(userLocation.lat, userLocation.lng, item.latitude, item.longitude);
-                    distanceHtml = `<span class="text-stone-500 text-xs font-semibold flex items-center gap-0.5"><span class="material-symbols-outlined text-xs">near_me</span> ${dist.toFixed(1)} mi</span>`;
+                    distanceHtml = `<span class="text-stone-500 text-xs font-semibold flex items-center gap-0.5"><span class="material-symbols-outlined text-xs">near_me</span> ${formatDistanceMiles(dist)}</span>`;
                 }
                 
                 // Get item rating
@@ -1021,6 +1120,11 @@
                 results = [...allInventoryItems];
             }
 
+            // 1b. Universal commons: available-only filter (default on)
+            if (isUniversalCirclePage() && universalAvailableOnly) {
+                results = results.filter(itemIsAvailable);
+            }
+
             // 2. Fuzzy Search
             if (query && fuseIndex) {
                 const searchResults = fuseIndex.search(query);
@@ -1036,18 +1140,29 @@
 
             // 3. Location Sorting
             if (isLocationSortActive && userLocation) {
-                results.forEach(item => {
-                    if (item.latitude && item.longitude) {
-                        const dist = getDistance(userLocation.lat, userLocation.lng, item.latitude, item.longitude);
+                const distOf = (item) => {
+                    if (!item.latitude || !item.longitude) return null;
+                    return getDistance(userLocation.lat, userLocation.lng, item.latitude, item.longitude);
+                };
+                if (isUniversalCirclePage() && !query) {
+                    // Universal commons rank purely by distance; listings
+                    // without coordinates go last (never a fake distance).
+                    results.sort((a, b) => {
+                        const da = distOf(a), dbd = distOf(b);
+                        if (da == null && dbd == null) return 0;
+                        if (da == null) return 1;
+                        if (dbd == null) return -1;
+                        return da - dbd;
+                    });
+                } else {
+                    results.forEach(item => {
+                        const dist = distOf(item);
                         // Normalize distance roughly (e.g. 10 miles = 0.1 penalty)
-                        const distancePenalty = Math.min(dist / 100, 0.5); 
-                        item._sortScore = item._score + distancePenalty;
-                    } else {
-                        item._sortScore = item._score + 0.6; // Penalty for no location
-                    }
-                });
-                
-                results.sort((a, b) => a._sortScore - b._sortScore);
+                        item._sortScore = dist != null ? item._score + Math.min(dist / 100, 0.5) : item._score + 0.6;
+                    });
+
+                    results.sort((a, b) => a._sortScore - b._sortScore);
+                }
             } else if (query) {
                 // Just sort by Fuse score
                 results.sort((a, b) => a._score - b._score);
@@ -1474,8 +1589,16 @@
                     console.warn('Could not update meta tags:', metaErr);
                 }
 
-                // Show privacy badge
-                if (currentCircle.is_private) {
+                // Show privacy/universal badge
+                if (currentCircle.is_universal === true) {
+                    const universalBadge = document.getElementById('universal-badge');
+                    if (universalBadge) {
+                        universalBadge.classList.remove('hidden');
+                        universalBadge.classList.add('inline-flex');
+                    }
+                    const kindLabel = document.getElementById('circle-kind-label');
+                    if (kindLabel) kindLabel.textContent = 'Universal Circle';
+                } else if (currentCircle.is_private) {
                     document.getElementById('privacy-badge').classList.remove('hidden');
                     document.getElementById('privacy-badge').classList.add('flex');
                 }
@@ -1539,7 +1662,7 @@
                         if (currentCircle.slug) {
                             window.db.replaceUrlWithSlug('circle-detail', currentCircle.slug);
                         }
-                        if (!currentUserIsMember && !currentUserIsBanned) {
+                        if (!currentUserIsMember && !currentUserIsBanned && currentCircle.is_universal !== true) {
                             if (!currentCircle.is_private) {
                                 try {
                                     await window.db.joinCircle(currentCircleId, user.uid);
@@ -1566,7 +1689,7 @@
 
                 // 4. Fetch Circle Inventory (only if listings enabled AND member/public)
                 const circleFeatures = getCircleFeatures(currentCircle);
-                if (currentUserIsMember || !currentCircle.is_private) {
+                if (currentUserIsMember || !currentCircle.is_private || (currentCircle.is_universal === true && !!user && !currentUserIsBanned)) {
                     if (circleFeatures.listings) {
                         allInventoryItems = await window.db.getCircleItems(currentCircleId);
                         
@@ -1591,6 +1714,28 @@
 
                         renderInventory(allInventoryItems);
                         renderCategoryChips();
+                        renderUniversalCategoryCarousel();
+                        // Apply universal defaults (available-only) immediately,
+                        // not only after geolocation resolves.
+                        handleInventorySearch();
+                        if (isUniversalCirclePage() && user && !userLocation && navigator.geolocation) {
+                            navigator.geolocation.getCurrentPosition(
+                                (position) => {
+                                    userLocation = { lat: position.coords.latitude, lng: position.coords.longitude };
+                                    if (!isLocationSortActive) toggleLocationSort();
+                                },
+                                () => {
+                                    const note = document.getElementById('universal-distance-note');
+                                    const noteText = document.getElementById('universal-distance-note-text');
+                                    if (note && noteText) {
+                                        noteText.textContent = 'Enable location to rank Universal listings by distance.';
+                                        note.classList.remove('hidden');
+                                        note.classList.add('flex');
+                                    }
+                                },
+                                { timeout: 5000 }
+                            );
+                        }
                     } else {
                         allInventoryItems = [];
                     }
@@ -1607,7 +1752,7 @@
 
                 // 6. Load feed if bulletin enabled & member (or public circle)
                 if (circleFeatures.bulletin) {
-                    if (currentUserIsMember || !currentCircle.is_private) {
+                    if (currentUserIsMember || !currentCircle.is_private || (currentCircle.is_universal === true && !!user && !currentUserIsBanned)) {
                         loadFeed(currentCircleId);
                     } else {
                         const feedContainer = document.getElementById('circle-feed');
@@ -1666,6 +1811,47 @@
             const actionHub = document.getElementById('circle-action-hub');
             const tabsWrapper = document.getElementById('circle-tabs-wrapper');
             const tabPostBtn = document.getElementById('tab-post-update-btn');
+
+            // Universal commons: banner + give CTA + available-only filter
+            const isUniversal = isUniversalCirclePage();
+            const universalBanner = document.getElementById('universal-banner');
+            if (universalBanner) {
+                const showBanner = isUniversal && !!currentUser;
+                universalBanner.classList.toggle('hidden', !showBanner);
+                universalBanner.classList.toggle('flex', showBanner);
+                if (showBanner) {
+                    const cta = document.getElementById('universal-give-cta');
+                    if (cta) {
+                        cta.href = window.db.urls.addItemForCircle(currentCircle || currentCircleId);
+                        const ctaLabel = document.getElementById('universal-give-cta-label');
+                        const prefType = (currentCircle && currentCircle.preferred_listing_type) || '';
+                        if (ctaLabel) {
+                            ctaLabel.textContent = prefType === 'giveaway'
+                                ? 'Give something away'
+                                : prefType === 'borrow'
+                                    ? 'Share something to borrow'
+                                    : 'Add a listing';
+                        }
+                    }
+                }
+            }
+            const availableOnlyBtn = document.getElementById('available-only-btn');
+            if (availableOnlyBtn) {
+                const showAvail = isUniversal && !!currentUser;
+                availableOnlyBtn.classList.toggle('hidden', !showAvail);
+                availableOnlyBtn.classList.toggle('inline-flex', showAvail);
+                if (showAvail) {
+                    universalAvailableOnly = true;
+                    availableOnlyBtn.onclick = () => {
+                        universalAvailableOnly = !universalAvailableOnly;
+                        updateAvailableOnlyBtn();
+                        handleInventorySearch();
+                    };
+                    updateAvailableOnlyBtn();
+                } else {
+                    universalAvailableOnly = false;
+                }
+            }
 
             // Superadmin / Creator / Manager links (even if superadmin is not a member of this circle)
             let isSuperAdminUser = false;
@@ -1729,7 +1915,20 @@
                 const leaveBtn = document.getElementById('leave-circle-btn');
                 if (leaveBtn) { leaveBtn.classList.add('hidden'); leaveBtn.classList.remove('flex'); }
 
-                if (currentCircle.is_private) {
+                // Universal commons: signed-in non-members may still list items
+                if (isUniversal && currentUser && getCircleFeatures(currentCircle).listings && shareItemBtn) {
+                    shareItemBtn.classList.remove('hidden');
+                }
+
+                if (isUniversal && currentUser) {
+                    // Universal commons: browse + transact without joining.
+                    document.getElementById('private-gate').classList.add('hidden');
+                    const joinBtnEl = document.getElementById('join-btn');
+                    if (joinBtnEl) joinBtnEl.classList.add('hidden');
+                    if (actionHub) actionHub.classList.remove('hidden');
+                    if (tabsWrapper) tabsWrapper.classList.remove('hidden');
+                    applyCircleFeaturesUI();
+                } else if (currentCircle.is_private) {
                     if (actionHub) actionHub.classList.add('hidden');
                     if (tabsWrapper) tabsWrapper.classList.add('hidden');
                     document.getElementById('private-gate').classList.remove('hidden');

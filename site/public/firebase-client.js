@@ -1309,6 +1309,24 @@ if (!window.ENV || !window.ENV.FIREBASE_API_KEY) {
                     }
                 }
 
+                // Universal circles are browsed by category carousel, so a
+                // listing into one MUST pick at least one category.
+                const targetCircleIds = [
+                    ...(itemData.circle_id ? [itemData.circle_id] : []),
+                    ...(Array.isArray(itemData.circle_ids) ? itemData.circle_ids : [])
+                ];
+                if (targetCircleIds.length && (!categories.length || !itemData.category)) {
+                    try {
+                        const targetCircles = await Promise.all(targetCircleIds.map(cid => this.getCircle(cid)));
+                        if (targetCircles.some(c => this.isUniversalCircle(c))) {
+                            throw new Error('Listings in universal circles need at least one category so seekers can find them.');
+                        }
+                    } catch (circleErr) {
+                        if (circleErr && /universal circles need/.test(circleErr.message || '')) throw circleErr;
+                        // Circle lookup failed: rules still enforce for circle_id listings.
+                    }
+                }
+
                 let ownerName = 'Neighbor';
                 let ownerAvatar = '';
                 if (user) {
@@ -1525,6 +1543,11 @@ if (!window.ENV || !window.ENV.FIREBASE_API_KEY) {
                 await ref.set({
                     ...circleData,
                     slug,
+                    // Universal is a superadmin designation (enforced in rules);
+                    // never let a creator smuggle it in via spread data.
+                    is_universal: circleData.is_universal === true,
+                    preferred_listing_type: ['borrow', 'giveaway', 'swap'].includes(circleData.preferred_listing_type)
+                        ? circleData.preferred_listing_type : null,
                     allowed_categories: circleData.allowed_categories || [],
                     created_by: creatorId,
                     member_count: 1,
@@ -1586,6 +1609,83 @@ if (!window.ENV || !window.ENV.FIREBASE_API_KEY) {
                 console.error("Error getting circle:", err);
                 return null;
             }
+        },
+
+        // --- Universal circles (open commons; see docs/universal-circles.md) ---
+        isUniversalCircle: function(circle) {
+            return !!(circle && circle.is_universal === true);
+        },
+
+        getUniversalCircles: async function() {
+            try {
+                const snap = await firebase.firestore().collection('circles')
+                    .where('is_universal', '==', true)
+                    .get();
+                return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            } catch (err) {
+                console.warn('Could not load universal circles:', err);
+                return [];
+            }
+        },
+
+        // Haversine distance in miles; null when either point is missing/invalid.
+        distanceMiles: function(lat1, lng1, lat2, lng2) {
+            const raw = [lat1, lng1, lat2, lng2];
+            // Number(null) is 0, so reject null/undefined/'' explicitly.
+            if (raw.some(v => v === null || v === undefined || v === '')) return null;
+            const pts = raw.map(Number);
+            if (pts.some(v => !Number.isFinite(v))) return null;
+            const [aLat, aLng, bLat, bLng] = pts;
+            const R = 3958.8;
+            const dLat = (bLat - aLat) * (Math.PI / 180);
+            const dLon = (bLng - aLng) * (Math.PI / 180);
+            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(aLat * (Math.PI / 180)) * Math.cos(bLat * (Math.PI / 180))
+                * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        },
+
+        UNIVERSAL_CATEGORY_ICONS: {
+            garden: 'potted_plant', power: 'electrical_services', kitchen: 'soup_kitchen',
+            'electronics/computers': 'devices', books: 'menu_book',
+            skills: 'handyman', 'neighbour-helping-neighbour': 'volunteer_activism',
+            outdoor: 'landscape', party: 'celebration', baby: 'child_care',
+            sports: 'sports_soccer', camping: 'tent', games: 'sports_esports',
+            crafts: 'palette', automotive: 'directions_car', music: 'music_note',
+            other: 'category'
+        },
+
+        // Rank categories for the universal-circle carousel: available
+        // listings desc, then total listings desc, then label asc.
+        // Subcategories roll up to their root category. Items with no
+        // category are skipped (universal listings must pick one).
+        rankUniversalCategories: function(items) {
+            const byCat = new Map();
+            (items || []).forEach(item => {
+                const rawCats = Array.isArray(item.categories) && item.categories.length
+                    ? item.categories
+                    : (item.category ? [item.category] : []);
+                const roots = new Set();
+                rawCats.forEach(c => {
+                    if (!c || typeof c !== 'string') return;
+                    roots.add(this.getParentCategoryKey(c) || c);
+                });
+                const isAvailable = item.is_available !== false && (!item.status || item.status === 'available');
+                roots.forEach(root => {
+                    const entry = byCat.get(root) || { value: root, available: 0, total: 0 };
+                    entry.total += 1;
+                    if (isAvailable) entry.available += 1;
+                    byCat.set(root, entry);
+                });
+            });
+            const options = this.getCategoryOptions ? this.getCategoryOptions() : [];
+            return Array.from(byCat.values())
+                .map(e => ({
+                    ...e,
+                    label: (options.find(o => o.value === e.value) || {}).label || e.value,
+                    icon: this.UNIVERSAL_CATEGORY_ICONS[e.value] || 'category'
+                }))
+                .sort((a, b) => (b.available - a.available) || (b.total - a.total) || a.label.localeCompare(b.label));
         },
 
         getCircleMemberCount: async function(circleId) {

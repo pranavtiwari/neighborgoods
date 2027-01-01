@@ -274,6 +274,29 @@
                         </label>
                     </div>
 
+                    <!-- Universal Circle (Superadmin only) -->
+                    <div id="settings-universal-wrapper" class="hidden space-y-3 bg-surface p-4 rounded-xl border border-purple-500/25">
+                        <div class="flex items-center gap-3">
+                            <div class="flex-1">
+                                <p class="font-bold text-sm flex items-center gap-1.5 flex-wrap"><span class="material-symbols-outlined text-[18px] text-purple-600">public</span> Universal Circle <span class="text-[9px] font-extrabold uppercase tracking-wider bg-purple-600 text-white px-1.5 py-0.5 rounded-full">Superadmin</span></p>
+                                <p class="text-xs text-stone-500 mt-0.5">Open commons: any signed-in user can browse, list and transact here — no membership needed. Listings must pick a category. Only superadmins can change this.</p>
+                            </div>
+                            <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                                <input type="checkbox" id="settings-universal" class="sr-only peer">
+                                <div class="w-11 h-6 bg-stone-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
+                            </label>
+                        </div>
+                        <div id="settings-universal-type-row" class="hidden">
+                            <label class="block text-xs font-bold mb-1.5" for="settings-preferred-listing-type">Default listing type for listings arriving from this circle</label>
+                            <select id="settings-preferred-listing-type" class="w-full bg-surface rounded-xl border border-outline-variant/30 focus:ring-2 focus:ring-purple-500 py-2.5 px-3 text-sm">
+                                <option value="">Any (no preset)</option>
+                                <option value="borrow">Borrow / lend</option>
+                                <option value="giveaway">Give away</option>
+                                <option value="swap">Swap</option>
+                            </select>
+                        </div>
+                    </div>
+
                     <!-- Circle Functions -->
                     <div class="space-y-3 bg-surface p-4 rounded-xl border border-outline-variant/20">
                         <div>
@@ -733,6 +756,19 @@
             document.getElementById('settings-rules').value = circle.rules || '';
             document.getElementById('settings-private').checked = !!circle.is_private;
 
+            const univWrapper = document.getElementById('settings-universal-wrapper');
+            const isSuper = !!(viewerAccess && viewerAccess.isSuperAdmin);
+            if (univWrapper) univWrapper.classList.toggle('hidden', !isSuper);
+            const univToggle = document.getElementById('settings-universal');
+            const univTypeRow = document.getElementById('settings-universal-type-row');
+            if (univToggle) {
+                univToggle.checked = !!circle.is_universal;
+                univToggle.onchange = () => { if (univTypeRow) univTypeRow.classList.toggle('hidden', !univToggle.checked); };
+            }
+            if (univTypeRow) univTypeRow.classList.toggle('hidden', !circle.is_universal);
+            const prefSelect = document.getElementById('settings-preferred-listing-type');
+            if (prefSelect) prefSelect.value = circle.preferred_listing_type || '';
+
             const privacyPill = document.getElementById('circle-privacy-pill');
             if (circle.is_private) {
                 privacyPill.classList.remove('hidden');
@@ -833,6 +869,13 @@
                         bulletin: document.getElementById('settings-feature-bulletin').checked
                     }
                 };
+
+                if (viewerAccess && viewerAccess.isSuperAdmin) {
+                    patch.is_universal = !!(document.getElementById('settings-universal') && document.getElementById('settings-universal').checked);
+                    patch.preferred_listing_type = patch.is_universal
+                        ? ((document.getElementById('settings-preferred-listing-type') || {}).value || null)
+                        : null;
+                }
 
                 await window.db.updateCircle(currentCircleId, patch);
                 currentCircle = { ...currentCircle, ...patch };

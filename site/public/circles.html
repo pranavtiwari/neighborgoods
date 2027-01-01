@@ -359,10 +359,13 @@
             } else {
                 list.innerHTML = matched.map(circle => {
                     const isPrivate = circle.is_private || false;
+                    const isUniversal = circle.is_universal === true;
                     let actionBtn;
                     if (circle.isMember) {
                         actionBtn = `<button onclick="window.location.href=this.dataset.circleUrl" data-circle-url="${db.escapeAttr(db.urls.circle(circle))}" class="w-full py-3 bg-surface-container-high text-on-surface rounded-xl font-semibold text-sm active:scale-95 transition-transform duration-200 flex items-center justify-center gap-2"><span class="material-symbols-outlined text-base" style="font-variation-settings:'FILL' 1">check_circle</span>View Circle</button>`;
-                    } else if (isPrivate) {
+                    } else if (isUniversal) {
+                        actionBtn = `<button onclick="window.location.href=this.dataset.circleUrl" data-circle-url="${db.escapeAttr(db.urls.circle(circle))}" class="w-full py-3 bg-purple-600 text-white rounded-xl font-semibold text-sm active:scale-95 transition-transform duration-200 flex items-center justify-center gap-2"><span class="material-symbols-outlined text-base">public</span>View Circle</button>`;
+                        } else if (isPrivate) {
                         actionBtn = `<button onclick="requestJoinCircle(this)" data-circle-id="${db.escapeAttr(circle.id)}" class="w-full py-3 bg-primary/10 border border-primary text-primary rounded-xl font-semibold text-sm active:scale-95 transition-transform duration-200 flex items-center justify-center gap-2"><span class="material-symbols-outlined text-base">lock</span>Request to Join</button>`;
                     } else {
                         actionBtn = `<button onclick="joinCircle(this)" data-circle-id="${db.escapeAttr(circle.id)}" class="w-full py-3 bg-primary text-on-primary rounded-xl font-semibold text-sm active:scale-95 transition-transform duration-200">Join Circle</button>`;
@@ -371,7 +374,7 @@
                     <div class="bg-surface-container-low rounded-xl overflow-hidden border border-outline-variant/10 hover:shadow-lg transition-shadow duration-300">
                         <div class="relative aspect-video w-full overflow-hidden bg-surface-container">
                             <img alt="${escapeHtml(circle.name)}" class="w-full h-full object-cover hover:scale-105 transition-transform duration-500" src="${db.sanitizeUrl(circle.image_url) || 'https://placehold.co/400x250?text=Circle'}"/>
-                            ${isPrivate ? '<span class="absolute top-2 right-2 bg-black/50 text-white text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:12px">lock</span>Private</span>' : ''}
+                            ${isUniversal ? '<span class="absolute top-2 right-2 bg-purple-600/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:12px">public</span>Universal</span>' : isPrivate ? '<span class="absolute top-2 right-2 bg-black/50 text-white text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:12px">lock</span>Private</span>' : ''}
                         </div>
                         <div class="p-5">
                             <h3 class="text-lg font-bold text-on-surface mb-1">${escapeHtml(circle.name)}</h3>
@@ -431,14 +434,15 @@
             } else {
                 suggestionsList.innerHTML = allSuggestions.map(circle => {
                     const isPrivate = circle.is_private || false;
-                    const btn = isPrivate
+                    const isUniversal = circle.is_universal === true;
+                    const btn = isUniversal ? `<button onclick="window.location.href=this.dataset.circleUrl" data-circle-url="${db.escapeAttr(db.urls.circle(circle))}" class="w-full py-3 bg-purple-600 text-white rounded-xl font-semibold text-sm active:scale-95 transition-transform duration-200 flex items-center justify-center gap-2"><span class="material-symbols-outlined text-base">public</span>View Circle</button>` : isPrivate
                         ? `<button onclick="requestJoinCircle(this)" data-circle-id="${db.escapeAttr(circle.id)}" class="w-full py-3 bg-primary/10 border border-primary text-primary rounded-xl font-semibold text-sm active:scale-95 transition-transform duration-200 flex items-center justify-center gap-2"><span class="material-symbols-outlined text-base">lock</span>Request to Join</button>`
                         : `<button onclick="joinCircle(this)" data-circle-id="${db.escapeAttr(circle.id)}" class="w-full py-3 bg-primary text-on-primary rounded-xl font-semibold text-sm active:scale-95 transition-transform duration-200">Join Circle</button>`;
                     return `
                     <div class="bg-surface-container-low rounded-xl overflow-hidden border border-outline-variant/10 hover:shadow-lg transition-shadow duration-300">
                         <div class="relative aspect-video w-full overflow-hidden bg-surface-container">
                             <img alt="${escapeHtml(circle.name)}" class="w-full h-full object-cover hover:scale-105 transition-transform duration-500" src="${db.sanitizeUrl(circle.image_url) || 'https://placehold.co/400x250?text=Circle'}"/>
-                            ${isPrivate ? '<span class="absolute top-2 right-2 bg-black/50 text-white text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:12px">lock</span>Private</span>' : ''}
+                            ${isUniversal ? '<span class="absolute top-2 right-2 bg-purple-600/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:12px">public</span>Universal</span>' : isPrivate ? '<span class="absolute top-2 right-2 bg-black/50 text-white text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:12px">lock</span>Private</span>' : ''}
                         </div>
                         <div class="p-5">
                             <div class="flex items-start justify-between gap-2">

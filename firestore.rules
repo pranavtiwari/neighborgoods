@@ -58,6 +58,15 @@ service cloud.firestore {
         );
     }
 
+    // Universal circles (docs/universal-circles.md): open commons that any
+    // signed-in user may browse/list/transact in without joining. The flag
+    // is a platform designation — only superadmins may set or change it.
+    function isUniversalCircle(circleId) {
+      return circleId is string
+        && exists(/databases/$(database)/documents/circles/$(circleId))
+        && get(/databases/$(database)/documents/circles/$(circleId)).data.is_universal == true;
+    }
+
     function isBannedFromCircle(circleId, uid) {
       return circleId is string
         && uid is string
@@ -366,11 +375,22 @@ service cloud.firestore {
     match /circles/{circleId} {
       allow read: if true;
       allow create: if request.auth != null
-        && request.resource.data.created_by == request.auth.uid;
+        && request.resource.data.created_by == request.auth.uid
+        // Universal designation is superadmin-only (docs/universal-circles.md)
+        && (!('is_universal' in request.resource.data)
+            || (request.resource.data.is_universal is bool
+                && (request.resource.data.is_universal == false || isSuperAdmin())))
+        && (!('preferred_listing_type' in request.resource.data)
+            || request.resource.data.preferred_listing_type == null
+            || (request.resource.data.preferred_listing_type in ['borrow', 'giveaway', 'swap']
+                && isSuperAdmin()));
       allow update: if request.auth != null
         && (
           (isCircleManager(circleId)
             && request.resource.data.created_by == resource.data.created_by
+            // Only superadmins may set/change universal designation fields
+            && (!request.resource.data.diff(resource.data).affectedKeys()
+                  .hasAny(['is_universal', 'preferred_listing_type']) || isSuperAdmin())
             && (!('rules' in request.resource.data)
                 || request.resource.data.rules == null
                 || (request.resource.data.rules is string && request.resource.data.rules.size() <= 5000)))
@@ -458,7 +478,15 @@ service cloud.firestore {
         && (!('request_policy' in request.resource.data) || (
               request.resource.data.request_policy in ['anyone', 'circle_members', 'trusted_only']))
         && (!('trusted_user_ids' in request.resource.data) || (
-              request.resource.data.trusted_user_ids is list));
+              request.resource.data.trusted_user_ids is list))
+        // Listings in a universal circle must pick at least one category —
+        // seekers discover them through the category carousel.
+        && (!('circle_id' in request.resource.data) || request.resource.data.circle_id == null
+            || !isUniversalCircle(request.resource.data.circle_id) || (
+              request.resource.data.categories is list
+              && request.resource.data.categories.size() >= 1
+              && request.resource.data.category is string
+              && request.resource.data.category.size() > 0));
 
       // FIX VULN-13: The original rule only let the OWNER update an item, but
       // the borrow lifecycle mutates item.status / is_available from both
@@ -491,6 +519,15 @@ service cloud.firestore {
               request.resource.data.request_policy in ['anyone', 'circle_members', 'trusted_only']))
         && (!('trusted_user_ids' in request.resource.data) || (
               request.resource.data.trusted_user_ids is list))
+        // Editing category/circle fields on a universal listing must keep a category.
+        && (!request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(['categories', 'category', 'circle_id', 'circle_ids'])
+            || !('circle_id' in request.resource.data) || request.resource.data.circle_id == null
+            || !isUniversalCircle(request.resource.data.circle_id) || (
+              request.resource.data.categories is list
+              && request.resource.data.categories.size() >= 1
+              && request.resource.data.category is string
+              && request.resource.data.category.size() > 0))
         && (
           // Owner may rewrite the listing freely.
           resource.data.owner_id == request.auth.uid

@@ -174,6 +174,8 @@
                 </div>
             </div>
             
+<p id="universal-category-hint" class="hidden -mt-3 text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-200 rounded-lg px-3 py-2">Universal circle: picking at least one category is required — seekers browse universal listings by category.</p>
+            
             <!-- Listing Type Selector (v1: borrow, giveaway, swap) -->
             <div>
                 <label class="block text-sm font-bold mb-2">Listing Type</label>
@@ -881,6 +883,15 @@
         }
 
         function updateCircleCheckboxesState() {
+            const univHint = document.getElementById('universal-category-hint');
+            if (univHint) {
+                const hintCheckedIds = Array.from(document.querySelectorAll('input[name="selected-circles"]:checked')).map(cb => cb.value);
+                const hasUniversalChecked = hintCheckedIds.some(cid => {
+                    const c = userCircles.find(x => x.id === cid);
+                    return c && c.is_universal === true;
+                });
+                univHint.classList.toggle('hidden', !hasUniversalChecked);
+            }
             document.querySelectorAll('input[name="selected-circles"]').forEach(cb => {
                 const cid = cb.value;
                 const circleObj = userCircles.find(c => c.id === cid);
@@ -1186,20 +1197,30 @@
             }
         });
 
+        async function applyUniversalListingPreset(circleIdToPreset) {
+            if (!circleIdToPreset || typeof updateTypeSelection !== 'function') return;
+            try {
+                const circle = await window.db.getCircle(circleIdToPreset);
+                if (!circle || circle.is_universal !== true) return;
+                const pref = circle.preferred_listing_type;
+                if (['borrow', 'giveaway', 'swap'].includes(pref)) {
+                    const radio = document.querySelector(`input[name="listing-type"][value="${pref}"]`);
+                    if (radio) {
+                        radio.checked = true;
+                        updateTypeSelection();
+                    }
+                }
+            } catch (e) {
+                console.warn('Could not apply universal listing preset:', e);
+            }
+        }
+
         async function loadUserCirclesForSelection(userId, preSelectedCircleIds = []) {
             const listContainer = document.getElementById('circles-checkbox-list');
             try {
-                const memberships = await window.db.getMyMemberships(userId);
-                if (!memberships || memberships.length === 0) {
-                    listContainer.innerHTML = `
-                        <div class="text-stone-500 text-sm py-4 text-center">
-                            You haven't joined any circles yet.<br>
-                            <a href="circles.html" class="text-primary font-semibold hover:underline mt-1 inline-block">Explore Circles</a>
-                        </div>`;
-                    return;
-                }
+                const memberships = await window.db.getMyMemberships(userId).catch(() => []);
 
-                const circles = await Promise.all(memberships.map(async (m) => {
+                const memberCircles = await Promise.all((memberships || []).map(async (m) => {
                     try {
                         return await window.db.getCircle(m.circle_id);
                     } catch (e) {
@@ -1208,6 +1229,9 @@
                     }
                 }));
                 
+                const universalCircles = window.db.getUniversalCircles ? await window.db.getUniversalCircles() : [];
+                const memberCircleIds = new Set(memberCircles.filter(Boolean).map(c => c.id));
+                const circles = [...memberCircles, ...universalCircles.filter(c => c && !memberCircleIds.has(c.id))];
                 const validCircles = circles.filter(c => c && !(c.features && c.features.listings === false));
                 userCircles = validCircles;
 
@@ -1226,7 +1250,7 @@
                         <label class="flex items-center gap-3 p-3 rounded-lg hover:bg-stone-200/50 dark:hover:bg-stone-800/50 cursor-pointer transition-colors border border-transparent hover:border-outline-variant/10 select-none">
                             <input type="checkbox" name="selected-circles" value="${circle.id}" ${isChecked ? 'checked' : ''} class="w-5 h-5 rounded border-stone-300 dark:border-stone-700 text-primary focus:ring-primary accent-primary cursor-pointer">
                             <div class="flex-1 min-w-0">
-                                <p class="font-semibold text-sm text-on-surface truncate">${circle.name}</p>
+                                <p class="font-semibold text-sm text-on-surface truncate">${circle.name}${circle.is_universal ? ' <span class="ml-1 align-middle text-[9px] font-extrabold uppercase tracking-wide text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded-full">Universal</span>' : ''}</p>
                                 <p class="text-[10px] text-stone-500 truncate">${circle.description || 'Neighborhood circle'}</p>
                             </div>
                         </label>
@@ -1287,6 +1311,9 @@
             let preSelectedCircles = [];
             if (circleId) {
                 preSelectedCircles = [circleId];
+            }
+            if (!itemId && circleId) {
+                applyUniversalListingPreset(circleId);
             }
 
             if (!itemId) {
@@ -1492,7 +1519,14 @@
             
             // Validate that at least one category is selected
             if (selectedCategories.length === 0) {
-                showError("Please select at least one category.");
+                const preCheckedIds = Array.from(document.querySelectorAll('input[name="selected-circles"]:checked')).map(cb => cb.value);
+                const hasUniversalSelected = preCheckedIds.some(cid => {
+                    const c = userCircles.find(x => x.id === cid);
+                    return c && c.is_universal === true;
+                });
+                showError(hasUniversalSelected
+                    ? "Universal circles require at least one category — seekers browse by category there."
+                    : "Please select at least one category.");
                 return;
             }
 
@@ -1536,6 +1570,14 @@
 
                 if (visibility === 'circles' && selectedCircles.length === 0) {
                     showError("Choose at least one circle, or make this copy public in World of Books.");
+                    return;
+                }
+
+                if (visibility === 'circles' && selectedCircles.some(cid => {
+                    const c = userCircles.find(x => x.id === cid);
+                    return c && c.is_universal === true;
+                })) {
+                    showError("Universal circles are open to everyone, so listings there must be Public — please change Visibility to Public.");
                     return;
                 }
 
