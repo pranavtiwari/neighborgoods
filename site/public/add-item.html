@@ -544,10 +544,17 @@
 
             const isIsbn = window.db.cleanIsbn(query).length >= 9;
 
+            // Watchdog: never leave the spinner up indefinitely if the
+            // catalog search or a metadata provider hangs.
+            const withLookupTimeout = (promise, ms, fallback) => Promise.race([
+                promise,
+                new Promise(resolve => setTimeout(() => resolve(fallback), ms))
+            ]);
+
             try {
                 // 1. Prefer an existing canonical book so two owners attach to
                 //    the same title instead of creating duplicate records.
-                const catalogMatches = await searchCatalogBooks(query);
+                const catalogMatches = await withLookupTimeout(searchCatalogBooks(query), 6000, []);
                 if (catalogMatches.length > 0) {
                     if (catalogMatches.length === 1) {
                         applySelectedBook(catalogMatches[0]);
@@ -564,7 +571,11 @@
 
                 // 2. Fall back to external metadata lookup and create the
                 //    canonical record only when the listing is published.
-                const result = await window.db.lookupBookMetadata(isIsbn ? { isbn: query } : { query: query });
+                const result = await withLookupTimeout(
+                    window.db.lookupBookMetadata(isIsbn ? { isbn: query } : { query: query }),
+                    12000,
+                    { found: false, source: null, book: null, candidates: [] }
+                );
 
                 if (result && result.found) {
                     if (result.candidates && result.candidates.length > 1 && !isIsbn) {

@@ -4313,6 +4313,25 @@ await test('Flow 27: Universal circles — helpers, category ranking, distance, 
     assert.strictEqual(window.db.distanceMiles(null, 2, 1, 2), null);
     assert.strictEqual(window.db.distanceMiles(1, 2, undefined, 2), null);
 
+    // fetchWithTimeout must abort a hung request instead of hanging forever
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (url, opts = {}) => new Promise((_, reject) => {
+        if (opts && opts.signal) {
+            opts.signal.addEventListener('abort', () =>
+                reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })));
+        }
+    });
+    try {
+        const fetchStarted = Date.now();
+        await assert.rejects(
+            window.db.fetchWithTimeout('https://example.invalid/slow', {}, 50),
+            /aborted/i
+        );
+        assert.ok(Date.now() - fetchStarted < 2000, 'fetchWithTimeout aborted promptly');
+    } finally {
+        globalThis.fetch = realFetch;
+    }
+
     // 4. Category ranking: available desc, total desc, label asc; subcats roll up
     const ranked = window.db.rankUniversalCategories([
         { categories: ['books', 'fiction'], category: 'fiction', status: 'available', is_available: true },

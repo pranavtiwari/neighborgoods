@@ -5424,12 +5424,31 @@ if (!window.ENV || !window.ENV.FIREBASE_API_KEY) {
             return { book, copies, copiesStatus };
         },
 
+        // fetch with an overall timeout (mirrors functions/book-lookup.js):
+        // without this a slow/blocked provider hangs the caller indefinitely.
+        fetchWithTimeout: async function(url, options = {}, timeoutMs = 8000) {
+            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+            try {
+                return await fetch(url, {
+                    ...(options || {}),
+                    signal: controller ? controller.signal : (options && options.signal)
+                });
+            } finally {
+                if (timer) clearTimeout(timer);
+            }
+        },
+
         lookupBookMetadata: async function({ isbn, query } = {}) {
             // 1. Try server-side callable if available
             try {
                 if (typeof firebase.functions === 'function') {
                     const fn = firebase.functions().httpsCallable('lookupBookMetadata');
-                    const res = await fn({ isbn, query });
+                    const res = await Promise.race([
+                        fn({ isbn, query }),
+                        new Promise((_, reject) => setTimeout(
+                            () => reject(new Error('lookupBookMetadata callable timed out')), 8000))
+                    ]);
                     if (res && res.data && (res.data.found || (res.data.candidates && res.data.candidates.length > 0))) {
                         return res.data;
                     }
@@ -5446,7 +5465,7 @@ if (!window.ENV || !window.ENV.FIREBASE_API_KEY) {
                 // Try Open Library (Primary)
                 try {
                     const olUrl = 'https://openlibrary.org/api/books?bibkeys=ISBN:' + cleanIsbn + '&format=json&jscmd=data';
-                    const res = await fetch(olUrl);
+                    const res = await this.fetchWithTimeout(olUrl);
                     if (res.ok) {
                         const data = await res.json();
                         const item = data['ISBN:' + cleanIsbn];
@@ -5476,7 +5495,7 @@ if (!window.ENV || !window.ENV.FIREBASE_API_KEY) {
                 // Fallback Google Books
                 try {
                     const gbUrl = 'https://www.googleapis.com/books/v1/volumes?q=isbn:' + cleanIsbn + '&maxResults=1';
-                    const res = await fetch(gbUrl);
+                    const res = await this.fetchWithTimeout(gbUrl);
                     if (res.ok) {
                         const data = await res.json();
                         const item = data.items?.[0]?.volumeInfo;
@@ -5505,7 +5524,7 @@ if (!window.ENV || !window.ENV.FIREBASE_API_KEY) {
                 // Open Library search (Primary)
                 try {
                     const olUrl = 'https://openlibrary.org/search.json?q=' + encodeURIComponent(cleanQuery) + '&limit=5';
-                    const res = await fetch(olUrl);
+                    const res = await this.fetchWithTimeout(olUrl);
                     if (res.ok) {
                         const data = await res.json();
                         if (data.docs && data.docs.length > 0) {
@@ -5536,7 +5555,7 @@ if (!window.ENV || !window.ENV.FIREBASE_API_KEY) {
                 // Fallback Google Books search
                 try {
                     const gbUrl = 'https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(cleanQuery) + '&maxResults=5';
-                    const res = await fetch(gbUrl);
+                    const res = await this.fetchWithTimeout(gbUrl);
                     if (res.ok) {
                         const data = await res.json();
                         if (data.items && data.items.length > 0) {
