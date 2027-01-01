@@ -489,7 +489,7 @@ if (!window.ENV || !window.ENV.FIREBASE_API_KEY) {
             },
             'electronics/computers': {
                 label: 'Electronics & Computers',
-                subcategories: ['laptop', 'monitor', 'keyboard', 'mouse', 'printer', 'projector', 'camera', 'headphones', 'speaker', 'charger', 'tablet', 'phone', 'router', 'cable', 'tv', 'television', 'audio'],
+                subcategories: ['laptop', 'laptop sleeve', 'laptop case', 'tablet case', 'phone case', 'monitor', 'keyboard', 'mouse', 'printer', 'projector', 'camera', 'headphones', 'speaker', 'charger', 'tablet', 'phone', 'router', 'cable', 'tv', 'television', 'audio'],
                 parents: ['electronics', 'technology', 'office', 'entertainment'],
                 synonyms: ['electronics', 'computers', 'tech', 'gadgets']
             },
