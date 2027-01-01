@@ -69,11 +69,6 @@
         <div class="flex justify-between items-center w-full px-4 sm:px-6 py-3.5 max-w-6xl mx-auto">
             <div class="flex items-center gap-3 min-w-0">
                 <a href="index.html" aria-label="Share, Instead. - home" class="text-2xl font-bold text-primary dark:text-primary-fixed-dim tracking-tighter font-headline flex items-center gap-2 shrink-0"><span class="material-symbols-outlined text-primary dark:text-primary-fixed-dim text-2xl" aria-hidden="true">menu_book</span><span>Share, Instead.</span></a>
-                <a href="/circles.html" class="group flex items-center gap-1 text-on-surface hover:text-primary font-semibold text-xs transition-all active:scale-95 shrink-0 px-2.5 py-1.5 rounded-lg hover:bg-surface-container-low" title="Browse all circles">
-                    <span class="material-symbols-outlined text-[16px] transition-transform group-hover:-translate-x-0.5">arrow_back</span>
-                    <span>All Circles</span>
-                </a>
-                <span class="text-outline-variant/40 select-none hidden sm:inline">/</span>
                 <span id="header-circle-brand" class="hidden sm:inline font-extrabold text-sm text-primary truncate max-w-[240px]">Share, Instead.</span>
             </div>
             <div class="flex items-center gap-2.5">
@@ -293,9 +288,9 @@
         </div>
 
         <!-- Primary Action Hub: Two Side-by-Side Action Cards (Find Shared Item + Ask for Help) -->
-        <section id="circle-action-hub" class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 mb-8">
+        <section id="circle-action-hub" class="hidden grid grid-cols-1 gap-4 sm:gap-5 mb-8">
             <!-- Card 1: Find a Shared Item -->
-            <div id="action-card-listings" class="bg-surface-container-low border border-outline-variant/20 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4">
+            <div id="action-card-listings" class="hidden bg-surface-container-low border border-outline-variant/20 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4">
                 <div>
                     <h2 class="text-lg font-extrabold text-on-surface flex items-center gap-2">
                         <span class="material-symbols-outlined text-primary text-2xl" aria-hidden="true">search</span>
@@ -310,7 +305,7 @@
             </div>
 
             <!-- Card 2: Ask a Neighbor for Help -->
-            <div id="action-card-help" class="bg-green-50 border-2 border-green-200 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4">
+            <div id="action-card-help" class="hidden bg-green-50 border-2 border-green-200 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4">
                 <div>
                     <h2 class="text-lg font-extrabold text-on-surface flex items-center gap-2">
                         <span class="material-symbols-outlined text-primary text-2xl" aria-hidden="true">volunteer_activism</span>
@@ -331,26 +326,26 @@
         </section>
 
         <!-- Tabbed Circle Content: Listings | Neighbourhood Help | Bulletin -->
-        <section id="circle-tabs-wrapper" class="space-y-5">
+        <section id="circle-tabs-wrapper" class="hidden space-y-5">
             <div role="tablist" aria-label="Circle sections" class="flex items-center gap-2 border-b border-outline-variant/25 pb-3 overflow-x-auto hide-scrollbar">
-                <button type="button" role="tab" aria-selected="true" id="tab-btn-inventory" data-circle-tab="inventory" onclick="setActiveCircleTab('inventory')" class="circle-tab-btn shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-primary text-white shadow-sm cursor-pointer transition-colors">
+                <button type="button" role="tab" aria-selected="true" id="tab-btn-inventory" data-circle-tab="inventory" onclick="setActiveCircleTab('inventory')" class="circle-tab-btn hidden shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-primary text-white shadow-sm cursor-pointer transition-colors">
                     <span class="material-symbols-outlined text-[18px]" aria-hidden="true">grid_view</span>
                     <span>Listings</span>
                     <span id="inventory-count" class="hidden text-[11px] font-extrabold bg-white/20 text-white px-2 py-0.5 rounded-full">0</span>
                 </button>
-                <button type="button" role="tab" aria-selected="false" id="tab-btn-help" data-circle-tab="help" onclick="setActiveCircleTab('help')" class="circle-tab-btn shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-on-surface-variant hover:bg-surface-container cursor-pointer transition-colors">
+                <button type="button" role="tab" aria-selected="false" id="tab-btn-help" data-circle-tab="help" onclick="setActiveCircleTab('help')" class="circle-tab-btn hidden shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-on-surface-variant hover:bg-surface-container cursor-pointer transition-colors">
                     <span class="material-symbols-outlined text-[18px]" aria-hidden="true">volunteer_activism</span>
                     <span>Neighbourhood Help</span>
                     <span id="help-tab-badge" class="hidden text-[11px] font-extrabold bg-primary/15 text-primary px-2 py-0.5 rounded-full">0</span>
                 </button>
-                <button type="button" role="tab" aria-selected="false" id="tab-btn-updates" data-circle-tab="updates" onclick="setActiveCircleTab('updates')" class="circle-tab-btn shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-on-surface-variant hover:bg-surface-container cursor-pointer transition-colors">
+                <button type="button" role="tab" aria-selected="false" id="tab-btn-updates" data-circle-tab="updates" onclick="setActiveCircleTab('updates')" class="circle-tab-btn hidden shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-on-surface-variant hover:bg-surface-container cursor-pointer transition-colors">
                     <span class="material-symbols-outlined text-[18px]" aria-hidden="true">campaign</span>
                     <span>Bulletin</span>
                 </button>
             </div>
 
             <!-- Tab 1: Shared Items (Full-Width Inventory) -->
-            <div id="inventory-section-wrapper" role="tabpanel" class="space-y-4">
+            <div id="inventory-section-wrapper" role="tabpanel" class="hidden space-y-4">
                 <div id="universal-category-carousel-wrap" class="hidden">
                     <div class="flex items-center justify-between mb-2">
                         <h3 class="text-sm font-extrabold text-on-surface flex items-center gap-1.5"><span class="material-symbols-outlined text-lg text-purple-600">category</span> Browse by category</h3>
@@ -433,11 +428,11 @@
                 </p>
             </div>
             <div id="circle-stats-grid" class="grid grid-cols-3 gap-2.5 shrink-0 min-w-[160px] text-center">
-                <div id="stat-card-listings" class="bg-surface-container rounded-xl px-3 py-2.5 border border-outline-variant/10">
+                <div id="stat-card-listings" class="hidden bg-surface-container rounded-xl px-3 py-2.5 border border-outline-variant/10">
                     <p id="circle-stats-listings" class="text-lg font-black text-primary">0</p>
                     <p class="text-[10px] font-bold text-on-surface-variant uppercase tracking-tight">Listings</p>
                 </div>
-                <div id="stat-card-transactions" class="bg-surface-container rounded-xl px-3 py-2.5 border border-outline-variant/10">
+                <div id="stat-card-transactions" class="hidden bg-surface-container rounded-xl px-3 py-2.5 border border-outline-variant/10">
                     <p id="circle-stats-transactions" class="text-lg font-black text-primary">0</p>
                     <p class="text-[10px] font-bold text-on-surface-variant uppercase tracking-tight">Completed</p>
                 </div>
@@ -445,7 +440,7 @@
                     <p id="circle-stats-help" class="text-lg font-black text-primary">0</p>
                     <p class="text-[10px] font-bold text-on-surface-variant uppercase tracking-tight">Open Help</p>
                 </div>
-                <div id="stat-card-chats" class="bg-surface-container rounded-xl px-3 py-2.5 border border-outline-variant/10">
+                <div id="stat-card-chats" class="hidden bg-surface-container rounded-xl px-3 py-2.5 border border-outline-variant/10">
                     <p id="circle-stats-chats" class="text-lg font-black text-primary">0</p>
                     <p class="text-[10px] font-bold text-on-surface-variant uppercase tracking-tight">Chats</p>
                 </div>
@@ -1196,6 +1191,12 @@
 
         function applyCircleFeaturesUI() {
             const features = getCircleFeatures(currentCircle);
+            // Feature UI is rendered dynamically and only for viewers who may
+            // access this circle's content. Everything feature-related starts
+            // hidden in the static HTML, so a disabled feature never flashes.
+            const canSeeCircleContent = currentUserIsMember
+                || !currentCircle?.is_private
+                || (isUniversalCirclePage() && !!currentUser);
             const cardListings = document.getElementById('action-card-listings');
             const cardHelp = document.getElementById('action-card-help');
             const actionHub = document.getElementById('circle-action-hub');
@@ -1208,19 +1209,21 @@
             const shareItemBtn = document.getElementById('share-item-btn');
             const tabPostBtn = document.getElementById('tab-post-update-btn');
 
-            if (cardListings) cardListings.classList.toggle('hidden', !features.listings);
-            if (cardHelp) cardHelp.classList.toggle('hidden', !features.neighbor_help);
+            if (cardListings) cardListings.classList.toggle('hidden', !features.listings || !canSeeCircleContent);
+            if (cardHelp) cardHelp.classList.toggle('hidden', !features.neighbor_help || !canSeeCircleContent);
 
             // Adjust action hub layout based on enabled action cards
-            if (actionHub && (!currentCircle?.is_private || currentUserIsMember)) {
-                const visibleCards = (features.listings ? 1 : 0) + (features.neighbor_help ? 1 : 0);
+            if (actionHub) {
+                const visibleCards = canSeeCircleContent
+                    ? (features.listings ? 1 : 0) + (features.neighbor_help ? 1 : 0)
+                    : 0;
                 actionHub.classList.toggle('hidden', visibleCards === 0);
                 actionHub.classList.toggle('md:grid-cols-2', visibleCards === 2);
             }
 
-            if (tabListings) tabListings.classList.toggle('hidden', !features.listings);
-            if (tabHelp) tabHelp.classList.toggle('hidden', !features.neighbor_help);
-            if (tabBulletin) tabBulletin.classList.toggle('hidden', !features.bulletin);
+            if (tabListings) tabListings.classList.toggle('hidden', !features.listings || !canSeeCircleContent);
+            if (tabHelp) tabHelp.classList.toggle('hidden', !features.neighbor_help || !canSeeCircleContent);
+            if (tabBulletin) tabBulletin.classList.toggle('hidden', !features.bulletin || !canSeeCircleContent);
 
             if (menuShareItem) menuShareItem.classList.toggle('hidden', !features.listings);
             if (menuPostUpdate) menuPostUpdate.classList.toggle('hidden', !features.bulletin);
@@ -1259,9 +1262,10 @@
             const statChats = document.getElementById('stat-card-chats');
             const statsGrid = document.getElementById('circle-stats-grid');
 
-            if (statListings) statListings.classList.toggle('hidden', !features.listings);
-            if (statTransactions) statTransactions.classList.toggle('hidden', !features.listings);
-            if (statHelp) statHelp.classList.toggle('hidden', !features.neighbor_help || features.listings);
+            if (statListings) statListings.classList.toggle('hidden', !features.listings || !canSeeCircleContent);
+            if (statTransactions) statTransactions.classList.toggle('hidden', !features.listings || !canSeeCircleContent);
+            if (statHelp) statHelp.classList.toggle('hidden', !features.neighbor_help || features.listings || !canSeeCircleContent);
+            if (statChats) statChats.classList.toggle('hidden', !canSeeCircleContent);
 
             if (statsGrid) {
                 const visibleStatCount = [statListings, statTransactions, statHelp, statChats]
@@ -1282,8 +1286,8 @@
             if (features.neighbor_help) enabledTabs.push('help');
             if (features.bulletin) enabledTabs.push('updates');
 
-            if (tabsWrapper && (!currentCircle?.is_private || currentUserIsMember)) {
-                tabsWrapper.classList.toggle('hidden', enabledTabs.length === 0);
+            if (tabsWrapper) {
+                tabsWrapper.classList.toggle('hidden', enabledTabs.length === 0 || !canSeeCircleContent);
             }
             if (enabledTabs.length > 0) {
                 const targetTab = enabledTabs.includes(activeCircleTab) ? activeCircleTab : enabledTabs[0];
@@ -1683,6 +1687,11 @@
                         }
                     }
                 }
+
+                // Apply feature gating now that membership is known — before
+                // renderRoleUI's slower superadmin/join-request checks — so
+                // disabled features never flash into view.
+                applyCircleFeaturesUI();
 
                 // 3. Render role-appropriate UI
                 await renderRoleUI();
